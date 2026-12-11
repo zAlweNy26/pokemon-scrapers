@@ -9,7 +9,7 @@ const listItemSchema = formSchema
 
 /** Input schemas stay values, not named models: see `listQuery`. */
 export const formsQuery = listQuery.pick({ gen: true, type: true, limit: true, offset: true }).extend({
-    depositable: booleanString.optional().describe("Filter on this form's own Pokemon HOME compatibility"),
+    depositable: booleanString.optional().describe("Filter on this form's own Pokémon HOME compatibility"),
     homeGame: z
         .string()
         .max(40)

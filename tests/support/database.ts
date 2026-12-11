@@ -15,7 +15,7 @@ export const createTestDb = async (): Promise<TestDb> => {
 }
 
 /** Allows everything. */
-export const permissive: RateLimiter = { limit: async () => ({ success: true }) }
+const permissive: RateLimiter = { limit: async () => ({ success: true }) }
 
 /** Allows `allowed` calls, then refuses - enough to prove the 429 path. */
 export const allowing = (allowed: number): RateLimiter => {

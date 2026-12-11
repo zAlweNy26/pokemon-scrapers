@@ -139,7 +139,7 @@ export const pokemonRefSchema = z.object({
     uri: z.string().describe('Path of the species on this API').meta({ examples: ['/v1/pokemon/25'] })
 })
 
-export const listItemSchema = z.object({
+const listItemSchema = z.object({
     ndex: z.number(),
     slug: z.string(),
     generation: z.number(),
@@ -173,7 +173,7 @@ export const listQuery = z.object({
             .optional()
             .describe("Region the species was introduced in, as a generation's `region`, in any case")
             .meta({ examples: ['Kanto'] }),
-        depositable: booleanString.optional().describe('Filter on Pokemon HOME compatibility'),
+        depositable: booleanString.optional().describe('Filter on Pokémon HOME compatibility'),
         homeGame: z
             .string()
             .max(40)
@@ -280,7 +280,7 @@ export const pokemonModels = {
         }),
         eggGroups: z.array(z.string()),
         origins: z.record(z.string(), z.string()).describe('Name etymology, keyed by language. Not game text: Bulbapedia\'s own notes'),
-        depositable: z.boolean().describe('True when any form can enter Pokemon HOME'),
+        depositable: z.boolean().describe('True when any form can enter Pokémon HOME'),
         forms: z.array(formSchema),
         pokedexEntries: z
             .array(

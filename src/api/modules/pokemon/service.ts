@@ -1,6 +1,6 @@
 import { and, count, eq, exists, inArray, notExists, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
-import { alias } from 'drizzle-orm/sqlite-core'
+import { alias, type SQLiteSelect } from 'drizzle-orm/sqlite-core'
 import type { Db } from '@/db/client'
 import {
     ability, availability, encounter, evolution, form, formAbility, formHomeGame, formShiny, formType, generation, pokedexEntry,
@@ -39,8 +39,8 @@ export const speciesDepositable = exists(anyDepositable).mapWith(Boolean)
 
 /**
  * Exactly what the list projection returns. `detail()` deliberately does not
- * share this: it is handed a whole `pokemon` row by `findSpecies`, so listing
- * columns here for its benefit would only over-select on the hot list query.
+ * share this: it selects the whole `pokemon` row, so listing columns here for
+ * its benefit would only over-select on the hot list query.
  */
 export const listColumns = {
     ndex: pokemon.ndex,
@@ -95,6 +95,20 @@ const orderOf = (sort: NonNullable<ListFilters['sort']> = 'ndex') => {
     return [sql`${column} ${descending ? sql`DESC` : sql`ASC`} NULLS LAST`, pokemon.ndex]
 }
 
+/**
+ * Case-insensitive, as callers expect from a name filter. This scans rather than
+ * using an index (the indexes are BINARY), which costs nothing at ~1,000 species.
+ */
+export const matches = (column: SQLWrapper, value: string) => sql`${column} = ${value} COLLATE NOCASE`
+
+/** Species with a row in a per-species table matching `condition`. */
+const speciesHas = (table: SQLWrapper, ndex: SQLWrapper, condition: SQL) =>
+    exists(sql`(SELECT 1 FROM ${table} WHERE ${ndex} = ${pokemon.ndex} AND ${condition})`)
+
+/** Forms with a row in a per-form table matching `condition`; the species and the forms list both filter with it. */
+export const formHas = (table: SQLWrapper, formId: SQLWrapper, condition: SQL) =>
+    exists(sql`(SELECT 1 FROM ${table} WHERE ${formId} = ${form.id} AND ${condition})`)
+
 /** Species where any form has a row in a per-form table matching `condition`, as `depositable` counts forms. */
 const anyForm = (table: typeof formHomeGame | typeof formAbility, formId: SQLWrapper, condition: SQL) =>
     exists(
@@ -107,18 +121,9 @@ const filterConditions = (filters: ListFilters) => {
 
     if (filters.gen !== undefined) conditions.push(eq(pokemon.gen, filters.gen))
 
-    // Case-insensitive, as callers expect from a name filter. This scans rather
-    // than using an index (the indexes are BINARY), which costs nothing at ~1,000 species.
-    if (filters.region !== undefined)
-        conditions.push(sql`${generation.region} = ${filters.region} COLLATE NOCASE`)
+    if (filters.region !== undefined) conditions.push(matches(generation.region, filters.region))
 
-    if (filters.type !== undefined)
-        conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${formType} WHERE ${formType.formId} = ${form.id}
-                     AND ${formType.type} = ${filters.type} COLLATE NOCASE)`
-            )
-        )
+    if (filters.type !== undefined) conditions.push(formHas(formType, formType.formId, matches(formType.type, filters.type)))
 
     // Asymmetric on purpose: `false` must mean *no* form can enter HOME. Testing
     // `depositable = 0` would match any species that merely has a blocked form -
@@ -128,108 +133,98 @@ const filterConditions = (filters: ListFilters) => {
 
     // A version group (`scarlet-violet`), as HOME publishes it.
     if (filters.homeGame !== undefined)
-        conditions.push(
-            anyForm(formHomeGame, formHomeGame.formId, sql`${formHomeGame.game} = ${filters.homeGame} COLLATE NOCASE`)
-        )
+        conditions.push(anyForm(formHomeGame, formHomeGame.formId, matches(formHomeGame.game, filters.homeGame)))
 
     if (filters.ability !== undefined)
-        conditions.push(
-            anyForm(formAbility, formAbility.formId, sql`${formAbility.ability} = ${filters.ability} COLLATE NOCASE`)
-        )
+        conditions.push(anyForm(formAbility, formAbility.formId, matches(formAbility.ability, filters.ability)))
 
     if (filters.eggGroup !== undefined)
-        conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${pokemonEggGroup} WHERE ${pokemonEggGroup.ndex} = ${pokemon.ndex}
-                     AND ${pokemonEggGroup.eggGroup} = ${filters.eggGroup} COLLATE NOCASE)`
-            )
-        )
+        conditions.push(speciesHas(pokemonEggGroup, pokemonEggGroup.ndex, matches(pokemonEggGroup.eggGroup, filters.eggGroup)))
 
     // A version (`scarlet`), not a version group: availability is recorded per game.
     if (filters.obtainableIn !== undefined)
         conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${availability} WHERE ${availability.ndex} = ${pokemon.ndex}
-                     AND ${availability.game} = ${filters.obtainableIn} COLLATE NOCASE AND ${availability.obtainable} = 1)`
-            )
+            speciesHas(availability, availability.ndex, sql`${matches(availability.game, filters.obtainableIn)} AND ${availability.obtainable} = 1`)
         )
 
     if (filters.exclusiveTo !== undefined)
         conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${availability} WHERE ${availability.ndex} = ${pokemon.ndex}
-                     AND ${availability.game} = ${filters.exclusiveTo} COLLATE NOCASE AND ${availability.exclusive} = 1)`
-            )
+            speciesHas(availability, availability.ndex, sql`${matches(availability.game, filters.exclusiveTo)} AND ${availability.exclusive} = 1`)
         )
 
-    if (filters.habitat !== undefined) conditions.push(sql`${pokemon.habitat} = ${filters.habitat} COLLATE NOCASE`)
+    if (filters.habitat !== undefined) conditions.push(matches(pokemon.habitat, filters.habitat))
 
     if (filters.pokedex !== undefined)
-        conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${pokemonDexNumber} WHERE ${pokemonDexNumber.ndex} = ${pokemon.ndex}
-                     AND ${pokemonDexNumber.pokedex} = ${filters.pokedex} COLLATE NOCASE)`
-            )
-        )
+        conditions.push(speciesHas(pokemonDexNumber, pokemonDexNumber.ndex, matches(pokemonDexNumber.pokedex, filters.pokedex)))
 
     return conditions.length ? and(...conditions) : undefined
 }
 
-export const list = async (db: Db, filters: ListFilters, imageBaseUrl: string) => {
+/** The filtered species with their default forms: a count, and a page of whatever a select picks from `pokemon`. */
+const listed = (db: Db, filters: ListFilters) => {
     const where = filterConditions(filters)
-
-    const [counted, page] = await db.batch([
-        db
-            .select({ total: count() })
-            .from(pokemon)
-            .innerJoin(form, and(eq(form.ndex, pokemon.ndex), eq(form.isDefault, true)))
-            .innerJoin(generation, eq(generation.id, pokemon.gen))
-            .where(where),
-        db
-            .select(listColumns)
-            .from(pokemon)
+    const scoped = <Select extends SQLiteSelect>(select: Select) =>
+        select
             .innerJoin(form, and(eq(form.ndex, pokemon.ndex), eq(form.isDefault, true)))
             .innerJoin(generation, eq(generation.id, pokemon.gen))
             .where(where)
-            .orderBy(...orderOf(filters.sort))
-            .limit(filters.limit)
-            .offset(filters.offset)
-    ])
 
-    return { total: counted[0]?.total ?? 0, items: await listItems(db, page, imageBaseUrl) }
+    return {
+        total: scoped(db.select({ total: count() }).from(pokemon).$dynamic()),
+        page: <Select extends SQLiteSelect>(select: Select) =>
+            scoped(select).orderBy(...orderOf(filters.sort)).limit(filters.limit).offset(filters.offset)
+    }
 }
 
-/** The species in one regional Pokédex, in its order, each a list item plus its regional number. */
-export const pokedex = async (db: Db, slug: string, page: { limit: number; offset: number }, imageBaseUrl: string) => {
-    const where = sql`${pokemonDexNumber.pokedex} = ${slug} COLLATE NOCASE`
+/** One round trip: the page's types are selected through the same page as a subquery. */
+export const list = async (db: Db, filters: ListFilters, imageBaseUrl: string) => {
+    const { total, page } = listed(db, filters)
+    const [counted, rows, types] = await db.batch([
+        total,
+        page(db.select(listColumns).from(pokemon).$dynamic()),
+        typesOf(db, page(db.select({ id: form.id }).from(pokemon).$dynamic()))
+    ])
+
+    return { total: counted[0]?.total ?? 0, items: listItems(rows, types, imageBaseUrl) }
+}
+
+/** `list` as references alone, for the pages that name the species a filter returns. */
+export const listRefs = async (db: Db, filters: ListFilters) => {
+    const { total, page } = listed(db, filters)
+    const [counted, rows] = await db.batch([total, page(db.select({ ndex: pokemon.ndex, slug: pokemon.slug }).from(pokemon).$dynamic())])
+
+    return { total: counted[0]?.total ?? 0, items: rows.map(pokemonRef) }
+}
+
+/** The species in one regional Pokédex, in its order, as references with their regional numbers. */
+export const pokedex = async (db: Db, slug: string, page: { limit: number; offset: number }) => {
+    const where = matches(pokemonDexNumber.pokedex, slug)
 
     const [counted, rows] = await db.batch([
         db.select({ total: count() }).from(pokemonDexNumber).where(where),
         db
-            .select({ ...listColumns, number: pokemonDexNumber.number })
+            .select({ ndex: pokemon.ndex, slug: pokemon.slug, number: pokemonDexNumber.number })
             .from(pokemonDexNumber)
             .innerJoin(pokemon, eq(pokemon.ndex, pokemonDexNumber.ndex))
-            .innerJoin(form, and(eq(form.ndex, pokemon.ndex), eq(form.isDefault, true)))
             .where(where)
             .orderBy(pokemonDexNumber.number)
             .limit(page.limit)
             .offset(page.offset)
     ])
 
-    const items = await listItems(db, rows, imageBaseUrl)
-
-    return {
-        total: counted[0]?.total ?? 0,
-        items: items.map((item, index) => ({ ...item, number: rows[index]!.number }))
-    }
+    return { total: counted[0]?.total ?? 0, items: rows.map((row) => ({ ...pokemonRef(row), number: row.number })) }
 }
 
 /** A species as other resources name it; `pokemonRefSchema` documents the shape. */
 export const pokemonRef = ({ ndex, slug }: { ndex: number; slug: string }) => ({ ndex, slug, uri: `/v1/pokemon/${ndex}` })
 
-/** Rows selected with `listColumns`, as the list items every listing returns. */
-export const listItems = async (db: Db, rows: SelectResultFields<typeof listColumns>[], imageBaseUrl: string) => {
-    const types = await typesByForm(db, rows.map((row) => row.formId))
+/** Rows selected with `listColumns` and their `typesOf` rows, as the list items every listing returns. */
+const listItems = (
+    rows: SelectResultFields<typeof listColumns>[],
+    typeRows: { formId: number; type: string }[],
+    imageBaseUrl: string
+) => {
+    const types = groupBy(typeRows, (row) => row.formId, (row) => row.type)
 
     return rows.map((row) => ({
         ndex: row.ndex,
@@ -242,27 +237,22 @@ export const listItems = async (db: Db, rows: SelectResultFields<typeof listColu
     }))
 }
 
-/** Types for a set of forms, grouped by form id and ordered by slot. */
-export const typesByForm = async (db: Db, formIds: number[]) => {
-    if (!formIds.length) return new Map<number, string[]>()
-
-    const rows = await db
+/** The types of the forms `formIds` selects, by slot: a statement to batch beside the page it is a subquery of. */
+export const typesOf = (db: Db, formIds: SQLWrapper) =>
+    db
         .select({ formId: formType.formId, type: formType.type })
         .from(formType)
         .where(inArray(formType.formId, formIds))
         .orderBy(formType.formId, formType.slot)
 
-    return groupBy(rows, (row) => row.formId, (row) => row.type)
-}
+// Digits only: Number() would also read `1e1`, `0x19` and ` 25` as dex numbers.
+const isDexNumber = (idOrName: string) => /^\d+$/.test(idOrName)
 
 /** Accepts a National Dex number, a slug, or an English name - case-insensitively. */
 export const findSpecies = async (db: Db, idOrName: string): Promise<Pokemon | undefined> => {
-    // Digits only: Number() would also read `1e1`, `0x19` and ` 25` as dex numbers.
-    const where =
-        /^\d+$/.test(idOrName)
-            ? eq(pokemon.ndex, Number(idOrName))
-            : sql`(${pokemon.slug} = ${idOrName} COLLATE NOCASE
-                   OR ${pokemon.nameEn} = ${idOrName} COLLATE NOCASE)`
+    const where = isDexNumber(idOrName)
+        ? eq(pokemon.ndex, Number(idOrName))
+        : sql`(${matches(pokemon.slug, idOrName)} OR ${matches(pokemon.nameEn, idOrName)})`
 
     const [row] = await db.select().from(pokemon).where(where).limit(1)
 
@@ -419,7 +409,11 @@ const intoForm = alias(form, 'into_form')
  * cannot drift apart. The slugs are renamed because D1 batches return rows keyed
  * by column name: four columns all called `slug` would collapse into one.
  */
-export const evolutionSteps = (db: Db, chain: number) =>
+/** A species' evolution chain id, as a subquery: lets the chain's statements join the batch that looks the species up. */
+export const chainOf = (db: Db, ndex: number) =>
+    db.select({ id: pokemon.evolutionChain }).from(pokemon).where(eq(pokemon.ndex, ndex))
+
+export const evolutionSteps = (db: Db, chain: number | SQLWrapper) =>
     db
         .select({
             from: sql<string>`${evolvesFrom.slug}`.as('from_slug'),
@@ -440,15 +434,18 @@ export const evolutionSteps = (db: Db, chain: number) =>
         .orderBy(evolution.id)
 
 /**
- * The full document in one round trip. Twelve statements are cheaper batched than
- * awaited in sequence, and this is the endpoint most likely to miss the cache.
+ * The full document in one round trip for a dex number, two for a name (looked up
+ * first). Thirteen statements are cheaper batched than awaited in sequence, and
+ * this is the endpoint most likely to miss the cache.
  */
-export const detail = async (db: Db, species: Pokemon, imageBaseUrl: string) => {
-    const { ndex } = species
+export const detail = async (db: Db, idOrName: string, imageBaseUrl: string) => {
+    const ndex = isDexNumber(idOrName) ? Number(idOrName) : (await findSpecies(db, idOrName))?.ndex
+    if (ndex === undefined) return undefined
 
     const [
-        forms, typeRows, abilityRows, homeRows, shinyRows, eggGroups, origins, encounters, dexNumbers, evolutions, entries, places
+        [species], forms, typeRows, abilityRows, homeRows, shinyRows, eggGroups, origins, encounters, dexNumbers, evolutions, entries, places
     ] = await db.batch([
+        db.select().from(pokemon).where(eq(pokemon.ndex, ndex)),
         db.select().from(form).where(eq(form.ndex, ndex)).orderBy(sql`${form.isDefault} DESC`, form.id),
         ...formFacts(db, eq(form.ndex, ndex)),
         db
@@ -468,7 +465,7 @@ export const detail = async (db: Db, species: Pokemon, imageBaseUrl: string) => 
             .where(eq(pokemonDexNumber.ndex, ndex))
             .orderBy(pokemonDexNumber.pokedex),
         // The whole family, so a client can draw the tree from any member.
-        evolutionSteps(db, species.evolutionChain),
+        evolutionSteps(db, chainOf(db, ndex)),
         // rowid is the build's order: oldest game first, each form after the species.
         db.select().from(pokedexEntry).where(eq(pokedexEntry.ndex, ndex)).orderBy(sql`rowid`),
         db
@@ -484,6 +481,7 @@ export const detail = async (db: Db, species: Pokemon, imageBaseUrl: string) => 
             .where(eq(availability.ndex, ndex))
             .orderBy(sql`rowid`)
     ])
+    if (!species) return undefined
 
     return {
         ndex: species.ndex,

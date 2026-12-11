@@ -11,26 +11,14 @@ export const forms = new Elysia({ name: 'module.forms', prefix: '/forms' })
     .get(
         '',
         async ({ query }) => {
-            const { total, items } = await service.list(
-                db(),
-                {
-                    gen: query.gen,
-                    type: query.type,
-                    depositable: query.depositable,
-                    homeGame: query.homeGame,
-                    isDefault: query.isDefault,
-                    category: query.category,
-                    limit: query.limit,
-                    offset: query.offset
-                },
-                env().IMAGE_BASE_URL
-            )
+            // The validated query is the filter set, as in the species list: copying fields would let a new filter be silently dropped.
+            const { total, items } = await service.list(db(), query, env().IMAGE_BASE_URL)
 
             return { data: items, meta: { total, limit: query.limit, offset: query.offset } }
         },
         {
             query: formsQuery,
-            response: { 200: 'FormList', 304: 'NotModified', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'FormList', 422: 'Problem' },
             detail: {
                 operationId: 'listForms',
                 summary: 'List forms',
@@ -51,7 +39,7 @@ export const forms = new Elysia({ name: 'module.forms', prefix: '/forms' })
         },
         {
             params: formParams,
-            response: { 200: 'Form', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Form', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getForm',
                 summary: 'Get a form',

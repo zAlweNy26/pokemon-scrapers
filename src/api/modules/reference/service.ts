@@ -1,11 +1,11 @@
-import { and, count, countDistinct, eq, sql } from 'drizzle-orm'
+import { and, count, countDistinct, eq } from 'drizzle-orm'
 import type { Db } from '@/db/client'
 import {
     ability, form, formHomeGame, formType, game, generation, move, pokedex, pokedexGame, pokemon, pokemonDexNumber,
     pokemonEggGroup, type
 } from '@/db/schema'
 import { nameColumns, namesOf, textsOf, type NameColumns } from '@/api/names'
-import { groupBy } from '@/api/modules/pokemon/service'
+import { groupBy, matches } from '@/api/modules/pokemon/service'
 
 const named = (rows: ({ slug: string } & NameColumns)[]) => rows.map((row) => ({ slug: row.slug, name: namesOf(row) }))
 
@@ -48,7 +48,7 @@ export const findMove = async (db: Db, slug: string) => {
 }
 
 export const generations = async (db: Db) => {
-    const [rows, games] = await Promise.all([
+    const [rows, games] = await db.batch([
         db
             .select({
                 id: generation.id,
@@ -124,8 +124,7 @@ export const homeGames = (db: Db) =>
 
 /** Every regional Pokédex, or the one `slug` names, with its games in release order and its species count. */
 export const pokedexes = async (db: Db, slug?: string) => {
-    const where = slug === undefined ? undefined : sql`${pokedex.slug} = ${slug} COLLATE NOCASE`
-    const [rows, games] = await Promise.all([
+    const [rows, games] = await db.batch([
         db
             .select({
                 slug: pokedex.slug,
@@ -136,13 +135,14 @@ export const pokedexes = async (db: Db, slug?: string) => {
             })
             .from(pokedex)
             .leftJoin(pokemonDexNumber, eq(pokemonDexNumber.pokedex, pokedex.slug))
-            .where(where)
+            .where(slug === undefined ? undefined : matches(pokedex.slug, slug))
             .groupBy(pokedex.slug)
             .orderBy(pokedex.slug),
         db
             .select({ pokedex: pokedexGame.pokedex, slug: game.slug })
             .from(pokedexGame)
             .innerJoin(game, eq(game.versionGroup, pokedexGame.versionGroup))
+            .where(slug === undefined ? undefined : matches(pokedexGame.pokedex, slug))
             .orderBy(game.sort)
     ])
     const gamesOf = groupBy(games, (row) => row.pokedex, (row) => row.slug)

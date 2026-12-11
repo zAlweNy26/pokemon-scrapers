@@ -1,11 +1,10 @@
-import { eq, or, sql } from 'drizzle-orm'
+import { and, eq, or, sql } from 'drizzle-orm'
+import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
 import type { Db } from '@/db/client'
 import { form, pokemon } from '@/db/schema'
-import {
-    matchedLanguage, nameAliases, nameProjection, namesOf, type NameColumns
-} from '@/api/names'
+import { matchedLanguage, nameAliases, nameProjection, namesOf } from '@/api/names'
 import { spritesFor } from '@/api/sprites'
-import { speciesDepositable } from '@/api/modules/pokemon/service'
+import { listColumns, speciesDepositable } from '@/api/modules/pokemon/service'
 
 /** Every column the FTS index covers, so the prefix fallback searches the same ground. */
 const searchableColumns = [pokemon.slug, ...Object.values(nameProjection)]
@@ -24,15 +23,10 @@ const asPhrase = (query: string) => `"${query.replace(/"/g, '""')}"`
  * costs nothing, and it keeps the feature honest in every language rather than
  * only in Latin script.
  */
-export const MIN_TRIGRAM_LENGTH = 3
+const MIN_TRIGRAM_LENGTH = 3
 
-interface SearchRow extends NameColumns {
-    ndex: number
-    slug: string
-    gen: number
-    spriteKey: string | null
-    depositable: boolean
-}
+/** A list row without the form id; the full-text path selects the same columns by hand. */
+type SearchRow = Omit<SelectResultFields<typeof listColumns>, 'formId'>
 
 export const search = async (db: Db, query: string, limit: number, imageBaseUrl: string) => {
     const rows =
@@ -77,16 +71,9 @@ const matchPrefix = async (db: Db, query: string, limit: number): Promise<Search
     const pattern = `${query.replace(/[\\%_]/g, '\\$&')}%`
 
     return db
-        .select({
-            ndex: pokemon.ndex,
-            slug: pokemon.slug,
-            gen: pokemon.gen,
-            spriteKey: form.spriteKey,
-            depositable: speciesDepositable,
-            ...nameProjection
-        })
+        .select(listColumns)
         .from(pokemon)
-        .innerJoin(form, sql`${form.ndex} = ${pokemon.ndex} AND ${form.isDefault} = 1`)
+        .innerJoin(form, and(eq(form.ndex, pokemon.ndex), eq(form.isDefault, true)))
         .where(or(...searchableColumns.map((column) => sql`${column} LIKE ${pattern} ESCAPE '\\' COLLATE NOCASE`)))
         .orderBy(pokemon.ndex)
         .limit(limit)

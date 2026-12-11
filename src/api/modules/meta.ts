@@ -45,9 +45,7 @@ export const meta = new Elysia({ name: 'module.meta' }).use(sharedModels).get(
                     encounters: z.number()
                 }),
                 sources: z.record(z.string(), z.string())
-            }),
-            304: 'NotModified',
-            429: 'Problem'
+            })
         },
         detail: {
             operationId: 'getMeta',

@@ -24,7 +24,7 @@ type ColumnsOf<P extends string> = { [L in Language]: `${P}${(typeof SUFFIXES)[L
 const columnsOf = <P extends string>(prefix: P) =>
     Object.fromEntries(languages.map((language) => [language, `${prefix}${SUFFIXES[language]}`])) as ColumnsOf<P>
 
-export const NAME_FIELDS = columnsOf('name') satisfies Record<Language, keyof Pokemon>
+const NAME_FIELDS = columnsOf('name') satisfies Record<Language, keyof Pokemon>
 
 type NameColumn = (typeof NAME_FIELDS)[Language]
 

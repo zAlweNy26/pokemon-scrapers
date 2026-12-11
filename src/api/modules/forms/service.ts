@@ -1,9 +1,10 @@
-import { and, count, eq, exists, inArray, sql } from 'drizzle-orm'
+import { and, count, eq, inArray, sql, type SQLWrapper } from 'drizzle-orm'
 import type { Db } from '@/db/client'
+import type { SQLiteSelect } from 'drizzle-orm/sqlite-core'
 import { form, formHomeGame, formType, pokemon, type FormCategory } from '@/db/schema'
 import { nameColumns, nameProjection, namesOf } from '@/api/names'
 import { spritesFor } from '@/api/sprites'
-import { encountersOf, formDocuments, formFacts, groupBy, typesByForm, variantsOf } from '@/api/modules/pokemon/service'
+import { encountersOf, formDocuments, formFacts, formHas, groupBy, matches, typesOf, variantsOf } from '@/api/modules/pokemon/service'
 
 export interface FormFilters {
     gen?: number
@@ -21,24 +22,13 @@ const filterConditions = (filters: FormFilters) => {
 
     if (filters.gen !== undefined) conditions.push(eq(pokemon.gen, filters.gen))
 
-    if (filters.type !== undefined)
-        conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${formType} WHERE ${formType.formId} = ${form.id}
-                     AND ${formType.type} = ${filters.type} COLLATE NOCASE)`
-            )
-        )
+    if (filters.type !== undefined) conditions.push(formHas(formType, formType.formId, matches(formType.type, filters.type)))
 
     // The form's own flag: no any-form rule here, unlike the species filter.
     if (filters.depositable !== undefined) conditions.push(eq(form.depositable, filters.depositable))
 
     if (filters.homeGame !== undefined)
-        conditions.push(
-            exists(
-                sql`(SELECT 1 FROM ${formHomeGame} WHERE ${formHomeGame.formId} = ${form.id}
-                     AND ${formHomeGame.game} = ${filters.homeGame} COLLATE NOCASE)`
-            )
-        )
+        conditions.push(formHas(formHomeGame, formHomeGame.formId, matches(formHomeGame.game, filters.homeGame)))
 
     if (filters.isDefault !== undefined) conditions.push(eq(form.isDefault, filters.isDefault))
 
@@ -47,37 +37,42 @@ const filterConditions = (filters: FormFilters) => {
     return conditions.length ? and(...conditions) : undefined
 }
 
+/** One round trip: the page's types and HOME games are selected through the same page as a subquery. */
 export const list = async (db: Db, filters: FormFilters, imageBaseUrl: string) => {
     const where = filterConditions(filters)
+    const scoped = <Select extends SQLiteSelect>(select: Select) =>
+        select.innerJoin(pokemon, eq(pokemon.ndex, form.ndex)).where(where)
+    const pageOf = <Select extends SQLiteSelect>(select: Select) =>
+        scoped(select).orderBy(form.ndex, sql`${form.isDefault} DESC`, form.id).limit(filters.limit).offset(filters.offset)
+    const ids = pageOf(db.select({ id: form.id }).from(form).$dynamic())
 
-    const [counted, page] = await db.batch([
-        db.select({ total: count() }).from(form).innerJoin(pokemon, eq(pokemon.ndex, form.ndex)).where(where),
-        db
-            .select({
-                id: form.id,
-                slug: form.slug,
-                ...nameColumns(form),
-                ndex: form.ndex,
-                // Renamed: D1 batches key rows by column name, and the form's is `slug` too.
-                speciesSlug: sql<string>`${pokemon.slug}`.as('species_slug'),
-                isDefault: form.isDefault,
-                category: form.category,
-                depositable: form.depositable,
-                spriteKey: form.spriteKey,
-                shinySpriteKey: form.shinySpriteKey,
-                femaleSpriteKey: form.femaleSpriteKey,
-                femaleShinySpriteKey: form.femaleShinySpriteKey
-            })
-            .from(form)
-            .innerJoin(pokemon, eq(pokemon.ndex, form.ndex))
-            .where(where)
-            .orderBy(form.ndex, sql`${form.isDefault} DESC`, form.id)
-            .limit(filters.limit)
-            .offset(filters.offset)
+    const [counted, page, typeRows, homeRows] = await db.batch([
+        scoped(db.select({ total: count() }).from(form).$dynamic()),
+        pageOf(
+            db
+                .select({
+                    id: form.id,
+                    slug: form.slug,
+                    ...nameColumns(form),
+                    ndex: form.ndex,
+                    // Renamed: D1 batches key rows by column name, and the form's is `slug` too.
+                    speciesSlug: sql<string>`${pokemon.slug}`.as('species_slug'),
+                    isDefault: form.isDefault,
+                    category: form.category,
+                    depositable: form.depositable,
+                    spriteKey: form.spriteKey,
+                    shinySpriteKey: form.shinySpriteKey,
+                    femaleSpriteKey: form.femaleSpriteKey,
+                    femaleShinySpriteKey: form.femaleShinySpriteKey
+                })
+                .from(form)
+                .$dynamic()
+        ),
+        typesOf(db, ids),
+        homeGamesOf(db, ids)
     ])
-
-    const ids = page.map((row) => row.id)
-    const [types, homeGames] = await Promise.all([typesByForm(db, ids), homeGamesByForm(db, ids)])
+    const types = groupBy(typeRows, (row) => row.formId, (row) => row.type)
+    const homeGames = groupBy(homeRows, (row) => row.formId, (row) => row.game)
 
     return {
         total: counted[0]?.total ?? 0,
@@ -97,21 +92,13 @@ export const list = async (db: Db, filters: FormFilters, imageBaseUrl: string) =
     }
 }
 
-/**
- * HOME games for a set of forms, grouped by form id. One bound parameter per
- * form, as in `typesByForm`: at most a page of 100, within D1's cap.
- */
-const homeGamesByForm = async (db: Db, formIds: number[]) => {
-    if (!formIds.length) return new Map<number, string[]>()
-
-    const rows = await db
+/** The HOME games of the forms `formIds` selects, as `typesOf` has their types. */
+const homeGamesOf = (db: Db, formIds: SQLWrapper) =>
+    db
         .select({ formId: formHomeGame.formId, game: formHomeGame.game })
         .from(formHomeGame)
         .where(inArray(formHomeGame.formId, formIds))
         .orderBy(formHomeGame.formId, formHomeGame.game)
-
-    return groupBy(rows, (row) => row.formId, (row) => row.game)
-}
 
 /** One form as `forms[]` in /v1/pokemon/:idOrName has it, plus its species. Slugs match case-insensitively. */
 export const detail = async (db: Db, slug: string, imageBaseUrl: string) => {

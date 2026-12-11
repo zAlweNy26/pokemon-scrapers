@@ -150,8 +150,8 @@ export const documentation = new Elysia({ name: 'documentation' }).use(
                 title: 'homedex',
                 version: '1.0.0',
                 description: [
-                    'Pokemon data focused on what general-purpose APIs cover poorly:',
-                    'Pokemon HOME depositability, names in all nine game languages,',
+                    'Pokémon data focused on what general-purpose APIs cover poorly:',
+                    'Pokémon HOME depositability, names in all nine game languages,',
                     'real form handling, per-game encounter locations and name etymology.',
                     '',
                     '## Getting started',
@@ -184,7 +184,7 @@ export const documentation = new Elysia({ name: 'documentation' }).use(
                     '',
                     '**Licence.** Data is CC BY-NC-SA 2.5, inherited from Bulbapedia.',
                     'Non-commercial use only. Not affiliated with Nintendo, Game Freak',
-                    'or The Pokemon Company.'
+                    'or The Pokémon Company.'
                 ].join('\n'),
                 contact: { name: 'Source and issues', url: 'https://github.com/zAlweNy26/pokemon-scrapers' },
                 license: {

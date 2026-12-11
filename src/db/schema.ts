@@ -113,15 +113,7 @@ export const pokemon = sqliteTable(
         shape: text('shape').notNull(),
         /** Only Gens 1-3 had habitats. */
         habitat: text('habitat'),
-        nameEn: text('name_en').notNull(),
-        nameJa: text('name_ja'),
-        nameDe: text('name_de'),
-        nameFr: text('name_fr'),
-        nameIt: text('name_it'),
-        nameEs: text('name_es'),
-        nameKo: text('name_ko'),
-        nameZhHans: text('name_zh_hans'),
-        nameZhHant: text('name_zh_hant'),
+        ...localizedNames(),
         /** The species category ("Mouse Pokémon"), per language. */
         categoryEn: text('category_en'),
         categoryJa: text('category_ja'),
@@ -264,15 +256,7 @@ export const form = sqliteTable(
             .notNull()
             .references(() => pokemon.ndex),
         slug: text('slug').notNull().unique(),
-        nameEn: text('name_en').notNull(),
-        nameJa: text('name_ja'),
-        nameDe: text('name_de'),
-        nameFr: text('name_fr'),
-        nameIt: text('name_it'),
-        nameEs: text('name_es'),
-        nameKo: text('name_ko'),
-        nameZhHans: text('name_zh_hans'),
-        nameZhHant: text('name_zh_hant'),
+        ...localizedNames(),
         isDefault: integer('is_default', { mode: 'boolean' }).notNull().default(false),
         /** Can this form be stored in Pokémon HOME? Which games it can then move to is `formHomeGame`. */
         depositable: integer('depositable', { mode: 'boolean' }).notNull().default(false),
@@ -480,4 +464,3 @@ export const meta = sqliteTable('meta', {
 
 export type Pokemon = typeof pokemon.$inferSelect
 export type Form = typeof form.$inferSelect
-export type Generation = typeof generation.$inferSelect

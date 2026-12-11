@@ -11,7 +11,7 @@ import type { Sprites } from './sprites'
  */
 
 /** RFC 9457 problem details, as rendered by the errors plugin. */
-export const problemSchema = z.object({
+const problemSchema = z.object({
     type: z.string().meta({ examples: ['/errors/not-found'] }),
     title: z.string().meta({ examples: ['Not Found'] }),
     status: z.number().meta({ examples: [404] }),

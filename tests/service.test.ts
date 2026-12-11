@@ -178,8 +178,7 @@ describe('pokemon.findSpecies', () => {
 
 describe('pokemon.detail', () => {
     test('assembles the full document in one call', async () => {
-        const species = await pokemon.findSpecies(db, 'pikachu')
-        const result = await pokemon.detail(db, species!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
 
         expect(result.name.ja).toBe('ピカチュウ')
         expect(result.eggGroups).toEqual(['fairy', 'ground'])
@@ -188,8 +187,7 @@ describe('pokemon.detail', () => {
     })
 
     test('puts the default form first and keeps per-form data separate', async () => {
-        const species = await pokemon.findSpecies(db, 'urshifu')
-        const result = await pokemon.detail(db, species!, IMAGES)
+        const result = (await pokemon.detail(db, 'urshifu', IMAGES))!
 
         expect(result.forms[0]?.isDefault).toBe(true)
         expect(result.forms[0]?.types).toEqual(['fighting', 'dark'])
@@ -198,8 +196,7 @@ describe('pokemon.detail', () => {
     })
 
     test('localises the category and every form name, keeping missing languages as null', async () => {
-        const species = await pokemon.findSpecies(db, 'rotom')
-        const result = await pokemon.detail(db, species!, IMAGES)
+        const result = (await pokemon.detail(db, 'rotom', IMAGES))!
 
         expect(result.category.en).toBe('Plasma Pokémon')
         expect(result.category.ja).toBe('プラズマポケモン')
@@ -208,8 +205,7 @@ describe('pokemon.detail', () => {
     })
 
     test('a form that cannot be stored in HOME can move into no game', async () => {
-        const species = await pokemon.findSpecies(db, 'pikachu')
-        const result = await pokemon.detail(db, species!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
         const partner = result.forms.find((form) => form.slug === 'pikachu-partner')
 
         expect(partner?.depositable).toBe(false)
@@ -217,8 +213,7 @@ describe('pokemon.detail', () => {
     })
 
     test('marks a form that cannot enter HOME while the species still can', async () => {
-        const species = await pokemon.findSpecies(db, 'greninja')
-        const result = await pokemon.detail(db, species!, IMAGES)
+        const result = (await pokemon.detail(db, 'greninja', IMAGES))!
 
         const ash = result.forms.find((form) => form.slug === 'greninja-ash')
 
@@ -230,7 +225,7 @@ describe('pokemon.detail', () => {
     })
 
     test('gives shiny availability per form, empty when nothing is known', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'ogerpon'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'ogerpon', IMAGES))!
 
         expect(result.forms.map((form) => form.shinyAvailability)).toEqual([
             [{ generation: 9, status: 'unobtainable', games: null }],
@@ -240,7 +235,7 @@ describe('pokemon.detail', () => {
     })
 
     test('splits a form into male and female looks only when HOME draws them apart', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'pikachu'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
         const [pikachu, partner] = result.forms
 
         expect(pikachu?.variants.map((variant) => variant.gender)).toEqual(['male', 'female'])
@@ -250,7 +245,7 @@ describe('pokemon.detail', () => {
     })
 
     test('says which forms Gigantamax, can be alphas, and which mark each game gives', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'pikachu'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
         const [pikachu, partner] = result.forms
 
         expect([pikachu?.canGigantamax, partner?.canGigantamax]).toEqual([true, false])
@@ -262,8 +257,7 @@ describe('pokemon.detail', () => {
     })
 
     test('flags hidden abilities', async () => {
-        const species = await pokemon.findSpecies(db, 'pikachu')
-        const result = await pokemon.detail(db, species!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
 
         expect(result.forms[0]?.abilities.map(({ slug, hidden }) => ({ slug, hidden }))).toEqual([
             { slug: 'static', hidden: false },
@@ -272,7 +266,7 @@ describe('pokemon.detail', () => {
     })
 
     test('lists Pokédex entries in stored order with their text per language, and game locations, "none" as null', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'pikachu'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
 
         expect(result.pokedexEntries.map((entry) => [entry.game, entry.form])).toEqual([
             ['red', null], ['sword', null], ['sword', 'Gigantamax'], ['scarlet', null], ['legends-za', null]
@@ -289,20 +283,20 @@ describe('pokemon.detail', () => {
         ])
         expect(result.availability[1]?.area).toBeNull()
 
-        const lapras = await pokemon.detail(db, (await pokemon.findSpecies(db, 'lapras'))!, IMAGES)
+        const lapras = (await pokemon.detail(db, 'lapras', IMAGES))!
         expect(lapras.pokedexEntries).toEqual([])
         expect(lapras.availability).toEqual([])
     })
 
     test('names abilities in every language', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'pikachu'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
 
         expect(result.forms[0]?.abilities[0]?.name).toMatchObject({ en: 'Static', it: 'Statico', ja: 'せいでんき' })
     })
 
     test('every member of a family gets the whole evolution chain, conditions parsed', async () => {
         const [pikachu, raichu] = await Promise.all(
-            ['pikachu', 'raichu'].map(async (slug) => pokemon.detail(db, (await pokemon.findSpecies(db, slug))!, IMAGES))
+            ['pikachu', 'raichu'].map(async (slug) => pokemon.detail(db, slug, IMAGES))
         )
 
         expect(raichu!.evolutionChain).toEqual(pikachu!.evolutionChain)
@@ -320,14 +314,14 @@ describe('pokemon.detail', () => {
     })
 
     test('a species that does not evolve has an empty chain', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'lapras'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'lapras', IMAGES))!
 
         expect(result.evolutionChain).toEqual({ id: 65, steps: [] })
         expect(result.dexNumbers).toEqual({})
     })
 
     test('reports regional dex numbers, species flags, EV yield and base experience', async () => {
-        const result = await pokemon.detail(db, (await pokemon.findSpecies(db, 'pikachu'))!, IMAGES)
+        const result = (await pokemon.detail(db, 'pikachu', IMAGES))!
 
         expect(result.dexNumbers).toEqual({ 'kalos-central': 36, kanto: 25, kitakami: 21, paldea: 74 })
         expect(result).toMatchObject({
@@ -337,7 +331,7 @@ describe('pokemon.detail', () => {
         expect(result.forms[0]?.evYield).toEqual({ hp: 0, atk: 0, def: 0, spAtk: 0, spDef: 0, spd: 2 })
         expect(result.forms[0]?.baseExperience).toBe(112)
 
-        const urshifu = await pokemon.detail(db, (await pokemon.findSpecies(db, 'urshifu'))!, IMAGES)
+        const urshifu = (await pokemon.detail(db, 'urshifu', IMAGES))!
         expect(urshifu.isLegendary).toBe(true)
         expect(urshifu.habitat).toBeNull()
     })
@@ -346,7 +340,7 @@ describe('pokemon.detail', () => {
 describe('evolution.chain', () => {
     test("lists the chain's species as references, with the steps every member's detail has", async () => {
         const result = await evolution.chain(db, 26)
-        const raichu = await pokemon.detail(db, (await pokemon.findSpecies(db, 'raichu'))!, IMAGES)
+        const raichu = (await pokemon.detail(db, 'raichu', IMAGES))!
 
         expect(result?.id).toBe(10)
         expect(result?.members).toEqual([
@@ -513,7 +507,7 @@ describe('reference', () => {
         for (const { slug, count } of await reference.homeGames(db))
             expect((await list({ homeGame: slug })).total, slug).toBe(count)
         for (const { slug, count } of await reference.pokedexes(db)) {
-            expect((await pokemon.pokedex(db, slug, { limit: 50, offset: 0 }, IMAGES)).total, slug).toBe(count)
+            expect((await pokemon.pokedex(db, slug, { limit: 50, offset: 0 })).total, slug).toBe(count)
             expect((await list({ pokedex: slug })).total, slug).toBe(count)
         }
         for (const { slug, count } of await reference.types(db))
@@ -531,7 +525,7 @@ describe('reference', () => {
 })
 
 describe('pokemon.pokedex', () => {
-    const dex = (slug: string, limit = 50, offset = 0) => pokemon.pokedex(db, slug, { limit, offset }, IMAGES)
+    const dex = (slug: string, limit = 50, offset = 0) => pokemon.pokedex(db, slug, { limit, offset })
 
     test('lists species in regional order with their regional number, ignoring case', async () => {
         const { total, items } = await dex('Kalos-Central')
@@ -539,7 +533,7 @@ describe('pokemon.pokedex', () => {
         // Greninja is #9 in Central Kalos, Pikachu #36: not National Dex order.
         expect(total).toBe(2)
         expect(items.map((item) => [item.slug, item.number])).toEqual([['greninja', 9], ['pikachu', 36]])
-        expect(items[0]).toMatchObject({ ndex: 658, generation: 6, types: ['water', 'dark'], depositable: true })
+        expect(items[0]).toEqual({ ndex: 658, slug: 'greninja', uri: '/v1/pokemon/658', number: 9 })
     })
 
     test('pages without changing the total', async () => {
@@ -618,7 +612,7 @@ describe('forms.list', () => {
 
 describe('forms.detail', () => {
     test("is the species document's form, plus its species", async () => {
-        const species = await pokemon.detail(db, (await pokemon.findSpecies(db, 'greninja'))!, IMAGES)
+        const species = (await pokemon.detail(db, 'greninja', IMAGES))!
         const { species: owner, encounters, ...rest } = (await forms.detail(db, 'Greninja-Ash', IMAGES))!
 
         expect(rest).toEqual(species.forms.find((entry) => entry.slug === 'greninja-ash')!)
@@ -628,7 +622,7 @@ describe('forms.detail', () => {
 
     test("lists the form's own encounters, not its species'", async () => {
         const rapid = await forms.detail(db, 'urshifu-rapid-strike', IMAGES)
-        const species = await pokemon.detail(db, (await pokemon.findSpecies(db, 'urshifu'))!, IMAGES)
+        const species = (await pokemon.detail(db, 'urshifu', IMAGES))!
 
         expect(rapid?.encounters).toEqual([
             { game: 'sword', location: 'tower-of-waters', method: 'gift', form: 'urshifu-rapid-strike' }

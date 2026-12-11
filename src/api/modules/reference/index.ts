@@ -1,9 +1,9 @@
 import { Elysia } from 'elysia'
-import { db, env } from '@/api/env'
+import { db } from '@/api/env'
 import type { Db } from '@/db/client'
 import { sharedModels } from '@/api/models'
 import { notFound } from '@/api/problem'
-import { list, pokedex, pokemonRef } from '@/api/modules/pokemon/service'
+import { listRefs, pokedex } from '@/api/modules/pokemon/service'
 import { abilityParams, gameParams, moveParams, pageQuery, pokedexParams, referenceModels, typeParams } from './model'
 import * as service from './service'
 
@@ -14,11 +14,11 @@ const speciesPage =
         const database = db()
         const [found, { total, items }] = await Promise.all([
             find(database, params.slug),
-            list(database, { [filter]: params.slug, ...query }, env().IMAGE_BASE_URL)
+            listRefs(database, { [filter]: params.slug, ...query })
         ])
         if (!found) throw notFound(`No ${filter} matches "${params.slug}".`)
 
-        return { ...found, data: items.map(pokemonRef), meta: { total, limit: query.limit, offset: query.offset } }
+        return { ...found, data: items, meta: { total, limit: query.limit, offset: query.offset } }
     }
 
 /**
@@ -29,7 +29,7 @@ export const reference = new Elysia({ name: 'module.reference' })
     .use(sharedModels)
     .model(referenceModels)
     .get('/generations', () => service.generations(db()), {
-        response: { 200: 'Generations', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'Generations' },
         detail: {
             operationId: 'listGenerations',
             summary: 'List generations',
@@ -38,7 +38,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     })
     .get('/games', () => service.games(db()), {
-        response: { 200: 'Games', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'Games' },
         detail: {
             operationId: 'listGames',
             summary: 'List games',
@@ -56,7 +56,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         },
         {
             params: gameParams,
-            response: { 200: 'Game', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Game', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getGame',
                 summary: 'Get a game',
@@ -66,7 +66,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     )
     .get('/types', () => service.types(db()), {
-        response: { 200: 'Types', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'Types' },
         detail: {
             operationId: 'listTypes',
             summary: 'List types',
@@ -80,7 +80,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         {
             params: typeParams,
             query: pageQuery,
-            response: { 200: 'Type', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Type', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getType',
                 summary: 'Get a type',
@@ -90,7 +90,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     )
     .get('/abilities', () => service.abilities(db()), {
-        response: { 200: 'Abilities', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'Abilities' },
         detail: {
             operationId: 'listAbilities',
             summary: 'List abilities',
@@ -104,7 +104,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         {
             params: abilityParams,
             query: pageQuery,
-            response: { 200: 'Ability', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Ability', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getAbility',
                 summary: 'Get an ability',
@@ -114,7 +114,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     )
     .get('/moves', () => service.moves(db()), {
-        response: { 200: 'Moves', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'Moves' },
         detail: {
             operationId: 'listMoves',
             summary: 'List moves',
@@ -132,7 +132,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         },
         {
             params: moveParams,
-            response: { 200: 'Move', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Move', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getMove',
                 summary: 'Get a move',
@@ -142,7 +142,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     )
     .get('/egg-groups', () => service.eggGroups(db()), {
-        response: { 200: 'EggGroups', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'EggGroups' },
         detail: {
             operationId: 'listEggGroups',
             summary: 'List egg groups',
@@ -151,7 +151,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     })
     .get('/home-games', () => service.homeGames(db()), {
-        response: { 200: 'HomeGames', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'HomeGames' },
         detail: {
             operationId: 'listHomeGames',
             summary: 'List HOME games',
@@ -160,7 +160,7 @@ export const reference = new Elysia({ name: 'module.reference' })
         }
     })
     .get('/pokedexes', () => service.pokedexes(db()), {
-        response: { 200: 'Pokedexes', 304: 'NotModified', 429: 'Problem' },
+        response: { 200: 'Pokedexes' },
         detail: {
             operationId: 'listPokedexes',
             summary: 'List Pokédexes',
@@ -173,21 +173,21 @@ export const reference = new Elysia({ name: 'module.reference' })
         async ({ params, query }) => {
             const [[found], { total, items }] = await Promise.all([
                 service.pokedexes(db(), params.slug),
-                pokedex(db(), params.slug, query, env().IMAGE_BASE_URL)
+                pokedex(db(), params.slug, query)
             ])
             if (!found) throw notFound(`No Pokédex matches "${params.slug}".`)
             const { count: _, ...about } = found
 
             return {
                 ...about,
-                data: items.map((item) => ({ ...pokemonRef(item), number: item.number })),
+                data: items,
                 meta: { total, limit: query.limit, offset: query.offset }
             }
         },
         {
             params: pokedexParams,
             query: pageQuery,
-            response: { 200: 'Pokedex', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Pokedex', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getPokedex',
                 summary: 'Get a Pokédex',

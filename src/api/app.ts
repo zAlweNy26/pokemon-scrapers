@@ -1,6 +1,7 @@
 import { Elysia } from 'elysia'
 import { CloudflareAdapter } from 'elysia/adapter/cloudflare-worker'
 
+import { sharedModels } from '@/api/models'
 import { cacheable } from '@/api/plugins/cache'
 import { httpAccess } from '@/api/plugins/cors'
 import { errors } from '@/api/plugins/errors'
@@ -35,6 +36,9 @@ export const app = new Elysia({ adapter: CloudflareAdapter, aot: false })
     .use(health)
     .group('/v1', (v1) =>
         v1
+            .use(sharedModels)
+            // Every /v1 route can answer these: the edge-cache plugin's 304 and the limiter's 429.
+            .guard({ as: 'scoped', response: { 304: 'NotModified', 429: 'Problem' } })
             .use(cacheable)
             .use(globalRateLimit)
             .use(pokemon)

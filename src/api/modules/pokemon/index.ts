@@ -19,7 +19,7 @@ export const pokemon = new Elysia({ name: 'module.pokemon', prefix: '/pokemon' }
         },
         {
             query: listQuery,
-            response: { 200: 'PokemonList', 304: 'NotModified', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'PokemonList', 422: 'Problem' },
             detail: {
                 operationId: 'listPokemon',
                 summary: 'List Pokémon',
@@ -33,17 +33,14 @@ export const pokemon = new Elysia({ name: 'module.pokemon', prefix: '/pokemon' }
     .get(
         '/:idOrName',
         async ({ params }) => {
-            const { IMAGE_BASE_URL } = env()
-            const database = db()
+            const found = await service.detail(db(), params.idOrName, env().IMAGE_BASE_URL)
+            if (!found) throw notFound(`No Pokémon matches "${params.idOrName}".`)
 
-            const species = await service.findSpecies(database, params.idOrName)
-            if (!species) throw notFound(`No Pokemon matches "${params.idOrName}".`)
-
-            return service.detail(database, species, IMAGE_BASE_URL)
+            return found
         },
         {
             params: idOrNameParams,
-            response: { 200: 'Pokemon', 304: 'NotModified', 404: 'Problem', 422: 'Problem', 429: 'Problem' },
+            response: { 200: 'Pokemon', 404: 'Problem', 422: 'Problem' },
             detail: {
                 operationId: 'getPokemon',
                 summary: 'Get a Pokémon',
