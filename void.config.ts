@@ -6,6 +6,9 @@ export default defineConfig({
     // Void's conventions live under src/: routes in src/routes, the Drizzle schema
     // in src/db/schema.ts and migrations in src/db/migrations.
     sourceDir: 'src',
+    // Nearby D1 replicas answer the edge-cache misses (src/db/client.ts reads
+    // through a session). Explicit because Void leaves an unset value as it found it.
+    database: { readReplication: true },
     worker: {
         compatibility_date: '2026-08-24',
         // AsyncLocalStorage: Elysia's Cloudflare adapter does not forward `env`

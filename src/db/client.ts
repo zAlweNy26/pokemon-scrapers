@@ -4,8 +4,8 @@ import { drizzle } from 'drizzle-orm/d1'
  * Wraps a D1 binding in Drizzle. Cheap to construct - one per request in
  * src/api/handler.ts - and the single place the driver is chosen.
  *
- * Reads go through a D1 session so a nearby read replica can answer them (Void
- * turns replication on when it creates the database); a bare binding always
+ * Reads go through a D1 session so a nearby read replica can answer them (enabled by
+ * `database.readReplication` in void.config.ts); a bare binding always
  * reads from the primary. 'first-unconstrained' because the API never writes:
  * data changes only through a load, which must have reached the replicas before
  * the deploy that announces its DATA_VERSION - or the edge caches old rows under
