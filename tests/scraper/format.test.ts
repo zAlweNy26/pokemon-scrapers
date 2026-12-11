@@ -1,7 +1,7 @@
 import { describe, expect, test } from 'bun:test'
 import { Database } from 'bun:sqlite'
 import { parseCsv } from '@/scraper/csv'
-import { STAMP, insert, literal, versionOf } from '@/scraper/sql'
+import { STAMP, insert, literal, lowercaseIdentifiers, versionOf } from '@/scraper/sql'
 
 describe('parseCsv', () => {
     test('keeps commas, quotes and newlines inside quoted fields', () => {
@@ -58,5 +58,19 @@ describe('versionOf', () => {
         expect(versionOf(stamped('2026-11-07'))).toBe(versionOf(body))
         expect(versionOf(stamped('2026-11-08'))).toBe(versionOf(body))
         expect(versionOf(`${body} `)).not.toBe(versionOf(body))
+    })
+})
+
+describe('lowercaseIdentifiers', () => {
+    test('lowers identifier columns only, leaving names, nulls and the input rows as they were', () => {
+        // The API lowercases what it is given and compares with `=`: `Forest` would never match.
+        const rows = [{ ndex: 25, slug: 'Pikachu', habitat: 'Forest', name_en: 'Pikachu' }, { ndex: 1, slug: 'bulbasaur', habitat: null, name_en: 'Bulbasaur' }]
+
+        expect(lowercaseIdentifiers('pokemon', rows)).toEqual([
+            { ndex: 25, slug: 'pikachu', habitat: 'forest', name_en: 'Pikachu' },
+            { ndex: 1, slug: 'bulbasaur', habitat: null, name_en: 'Bulbasaur' }
+        ])
+        expect(rows[0]!.slug).toBe('Pikachu')
+        expect(lowercaseIdentifiers('pokemon_origin', [{ lang: 'EN', note: 'Pika' }])).toEqual([{ lang: 'EN', note: 'Pika' }])
     })
 })

@@ -21,6 +21,44 @@ export const versionOf = (sql: string) => {
 /** The first `length` hex digits of `text`'s SHA-256. */
 export const hashOf = (text: string, length = 12) => new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, length)
 
+/**
+ * The identifier columns, and the game columns they join against. The API lowercases
+ * every identifier it is given (`identifier` in src/api/models.ts) and compares with
+ * `=`, so the dataset writes them lowercase whatever case a source used.
+ */
+const IDENTIFIERS: Record<string, string[]> = {
+    generation: ['region'],
+    game: ['slug', 'version_group', 'base_game'],
+    pokedex: ['slug'],
+    pokedex_game: ['pokedex', 'version_group'],
+    type: ['slug'],
+    ability: ['slug'],
+    move: ['slug'],
+    pokemon: ['slug', 'habitat'],
+    pokemon_egg_group: ['egg_group'],
+    pokedex_entry: ['game'],
+    availability: ['game'],
+    pokemon_dex_number: ['pokedex'],
+    form: ['slug'],
+    form_type: ['type'],
+    form_ability: ['ability'],
+    form_home_game: ['game'],
+    encounter: ['game'],
+    evolution: ['game']
+}
+
+export const lowercaseIdentifiers = (table: string, rows: Row[]): Row[] => {
+    const columns = IDENTIFIERS[table] ?? []
+    return rows.map((row) => {
+        const lowered = { ...row }
+        for (const column of columns) {
+            const value = row[column]
+            if (typeof value === 'string') lowered[column] = value.toLowerCase()
+        }
+        return lowered
+    })
+}
+
 /** D1 rejects a statement over 100 KB; leave room for the INSERT prefix and multi-byte text. */
 const MAX_STATEMENT_BYTES = 90_000
 
