@@ -24,24 +24,29 @@ describe('insert', () => {
         const sqlite = new Database(':memory:')
         sqlite.run('CREATE TABLE t (s TEXT, n REAL, b INTEGER, z TEXT)')
 
-        for (const statement of insert('t', ['s', 'n', 'b', 'z'], [["Farfetch'd", 1.5, true, null]]))
+        for (const statement of insert('t', [{ s: "Farfetch'd", n: 1.5, b: true, z: null }]))
             sqlite.run(statement)
 
         expect(sqlite.query('SELECT * FROM t').get()).toEqual({ s: "Farfetch'd", n: 1.5, b: 1, z: null })
     })
 
     test('splits rows so no statement exceeds D1 100 KB limit', () => {
-        const rows = Array.from({ length: 5_000 }, (_, i) => [i, 'x'.repeat(100)])
-        const statements = insert('t', ['id', 'text'], rows)
+        const rows = Array.from({ length: 5_000 }, (_, i) => ({ id: i, text: 'x'.repeat(100) }))
+        const statements = insert('t', rows)
 
         expect(statements.length).toBeGreaterThan(1)
         for (const statement of statements) expect(Buffer.byteLength(statement)).toBeLessThan(100_000)
         expect(statements.join('').match(/\(\d+, 'x+'\)/g)).toHaveLength(5_000)
     })
 
-    test('refuses values SQL cannot hold and rows of the wrong width', () => {
+    test('takes the columns from the first row, in its order, whatever order later rows set them in', () => {
+        expect(insert('t', [{ b: 1, a: 2 }, { a: 3, b: 4 }])).toEqual(['INSERT INTO t (b, a) VALUES\n(1, 2),\n(4, 3);'])
+    })
+
+    test('refuses values SQL cannot hold and rows whose columns differ from the first', () => {
         expect(() => literal(Number.NaN)).toThrow()
-        expect(() => insert('t', ['a', 'b'], [[1]])).toThrow(/1 values for 2 columns/)
+        expect(() => insert('t', [{ a: 1, b: 2 }, { a: 1 }])).toThrow(/row has columns a, not a, b/)
+        expect(() => insert('t', [{ a: 1, b: 2 }, { a: 1, c: 2 }])).toThrow(/row has columns a, c, not a, b/)
     })
 })
 

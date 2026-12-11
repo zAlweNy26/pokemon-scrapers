@@ -9,7 +9,7 @@
  * or a dataset that does not pass `check`.
  */
 import { alphaFormsOf, legendsArceusAlphas, ZA_ALPHA_PAGE, zaAlphaRowsOf } from './alpha'
-import { GENERATION_PAGE, buildFromPokeApi, debutYearsOf, languageColumns, type Table } from './build'
+import { GENERATION_PAGE, buildFromPokeApi, debutYearsOf, languageValues, type Table } from './build'
 import { TABLES, check, counts, diff, openDatabase } from './database'
 import { fetchGameColors, fetchSpeciesPages, fetchWikitext } from './bulbapedia'
 import { originsOf } from './etymology'
@@ -40,9 +40,8 @@ const gameText = await loadGameText()
 const data = await buildFromPokeApi(await artworkKeys(), debutYearsOf(await fetchWikitext(GENERATION_PAGE)), gameText)
 
 // Each game's colour, from Bulbapedia's colour templates.
-const gameColors = await fetchGameColors(data.game.rows.map((row) => row[data.game.columns.indexOf('name_en')] as string))
-data.game.columns.push('color')
-data.game.rows.forEach((row, i) => row.push(gameColors[i]!))
+const gameColors = await fetchGameColors(data.game.map((row) => row.name_en as string))
+for (const [i, row] of data.game.entries()) row.color = gameColors[i]!
 
 // HOME: which forms can be stored, from Serebii's box list.
 const entries = await fetchDepositable()
@@ -77,17 +76,13 @@ const gameRows = homeGames(data.forms, depositable, formsByCode, evidence)
 // What was used, not when it was fetched: unchanged pages must not change the version.
 const serebiiHash = hashOf(JSON.stringify([entries, [...evidence].map(([game, { codes }]) => [game, [...codes].sort()])]))
 
-const depositableColumn = data.form.columns.indexOf('depositable')
-for (const row of data.form.rows) row[depositableColumn] = depositable.has(row[0] as number)
+for (const row of data.form) row.depositable = depositable.has(row.id as number)
 
-const formHomeGame: Table = { columns: ['form_id', 'game'], rows: gameRows }
+const formHomeGame: Table = gameRows.map(([form_id, game]) => ({ form_id, game }))
 
 // Name etymology, Pokédex entries and game locations from Bulbapedia's species
 // pages. Every species has one; a missing page means a title changed.
-const nameColumn = data.pokemon.columns.indexOf('name_en')
-const bulbapedia = await fetchSpeciesPages(
-    data.pokemon.rows.map((row) => ({ ndex: row[0] as number, name: row[nameColumn] as string }))
-)
+const bulbapedia = await fetchSpeciesPages(data.pokemon.map((row) => ({ ndex: row.ndex as number, name: row.name_en as string })))
 if (bulbapedia.missing.length || bulbapedia.mismatched.length)
     fail(
         `Bulbapedia pages missing: ${bulbapedia.missing.join(', ') || 'none'}\n` +
@@ -104,63 +99,69 @@ const siblings = new Map(
 )
 const unknownTemplates = new Set<string>()
 const skippedGames = new Set<string>()
-const origins: Table = { columns: ['ndex', 'lang', 'note'], rows: [] }
-const availability: Table = { columns: ['ndex', 'game', 'dlc', 'area', 'obtainable'], rows: [] }
+const origins: Table = []
+const places: { ndex: number; game: string; dlc: string; area: string | null; obtainable: boolean }[] = []
 for (const [ndex, wikitext] of bulbapedia.pages) {
-    for (const row of originsOf(wikitext, unknownTemplates)) origins.rows.push([ndex, ...row])
+    for (const [lang, note] of originsOf(wikitext, unknownTemplates)) origins.push({ ndex, lang, note })
     const { rows, skipped } = availabilityOf(wikitext, versions, unknownTemplates)
-    for (const row of rows) availability.rows.push([ndex, ...row])
+    for (const [game, dlc, area, obtainable] of rows) places.push({ ndex, game, dlc, area, obtainable })
     for (const label of skipped) skippedGames.add(label)
 }
 // Shiny availability per generation for the forms Bulbapedia lists as hard to get shiny.
 const shiny = shinyRowsOf(shinyTableOf(await fetchWikitext(SHINY_PAGE)), data.forms)
 if (shiny.unresolved.length)
     fail(`"${SHINY_PAGE}" rows that match no form - add them to GROUPS in src/scraper/shiny.ts: ${shiny.unresolved.join(', ')}`)
-const formShiny: Table = { columns: ['form_id', 'generation', 'status', 'games'], rows: shiny.rows }
+const formShiny: Table = shiny.rows.map(([form_id, generation, status, games]) => ({ form_id, generation, status, games }))
 
-const exclusive = exclusivesOf(availability.rows as [number, string, string, string | null, boolean][], siblings)
-availability.columns.push('exclusive')
-availability.columns.push('origin_mark')
-for (const row of availability.rows) row.push(row[4] === true && exclusive.has(`${row[0]}|${row[1]}`), ORIGIN_MARKS[row[1] as string] ?? null)
+const exclusive = exclusivesOf(places, siblings)
+const availability: Table = places.map((row) => ({
+    ...row,
+    exclusive: row.obtainable && exclusive.has(`${row.ndex}|${row.game}`),
+    origin_mark: ORIGIN_MARKS[row.game] ?? null
+}))
 
 // Which forms can be alphas: Legends: Arceus by Bulbapedia's rule, Legends: Z-A from its table.
 const inGame = (game: string) => new Set(gameRows.filter(([, g]) => g === game).map(([id]) => id))
-const legendaryColumns = ['is_legendary', 'is_mythical'].map((column) => data.pokemon.columns.indexOf(column))
-const legendary = new Set(data.pokemon.rows.filter((row) => legendaryColumns.some((column) => row[column])).map((row) => row[0] as number))
+const legendary = new Set(data.pokemon.filter((row) => row.is_legendary || row.is_mythical).map((row) => row.ndex as number))
 const alphasLA = legendsArceusAlphas(data.forms, inGame('legends-arceus'), legendary)
 const alphasZA = alphaFormsOf(zaAlphaRowsOf(await fetchWikitext(ZA_ALPHA_PAGE)), data.forms, inGame('legends-za'))
 // A wild alpha is in the game, so a storable one HOME's rules leave out means a rule in games.ts is missing.
 const strayAlphas = data.forms.filter((form) => alphasZA.has(form.id) && depositable.has(form.id) && !inGame('legends-za').has(form.id))
 if (strayAlphas.length) fail(`Legends: Z-A alphas HOME cannot move into it (src/scraper/games.ts): ${strayAlphas.map((form) => form.slug).join(' ')}`)
-data.form.columns.push('alpha_legends_arceus', 'alpha_legends_za')
-for (const row of data.form.rows) row.push(alphasLA.has(row[0] as number), alphasZA.has(row[0] as number))
-const bulbapediaHash = hashOf(JSON.stringify([origins.rows, availability.rows, formShiny.rows, [...alphasZA], gameColors]))
+for (const row of data.form) {
+    row.alpha_legends_arceus = alphasLA.has(row.id as number)
+    row.alpha_legends_za = alphasZA.has(row.id as number)
+}
+// Rows hashed as value lists, as when they were arrays: a version moves only when the data does.
+const valueLists = (table: Table) => table.map((row) => Object.values(row))
+const bulbapediaHash = hashOf(
+    JSON.stringify([valueLists(origins), valueLists(availability), valueLists(formShiny), [...alphasZA], gameColors])
+)
 
 // Species flags, pronunciations, shiny locks, and encounters for the games
 // PokéAPI has none for, from pokeos.com.
 const pokeos = await fetchPokeos()
-const speciesSlug = new Map(data.pokemon.rows.map((row) => [row[0] as number, row[1] as string]))
+const speciesSlug = new Map(data.pokemon.map((row) => [row.ndex as number, row.slug as string]))
 
 // Pokédex entries in every language, from the games' text: oldest game first, each form after its species.
 const corpusEntries = await dexEntriesFromCorpus(speciesSlug, gameText.formLabelAt)
-const gameSort = new Map(data.game.rows.map((row) => [row[0] as string, row[data.game.columns.indexOf('sort')] as number]))
-const pokedexEntry: Table = {
-    columns: ['ndex', 'form', 'game', ...languageColumns('text')],
-    rows: corpusEntries.entries
-        .toSorted((a, b) => a.ndex - b.ndex || gameSort.get(a.game)! - gameSort.get(b.game)! || Number(!!a.form) - Number(!!b.form))
-        .map((entry) => [entry.ndex, entry.form, entry.game, ...Object.values(entry.texts)])
-}
-data.pokemon.columns.push('is_sub_legendary', 'is_ultra_beast', 'is_paradox', 'pronunciation', 'pronunciation_ipa')
-for (const row of data.pokemon.rows) {
-    const flags = pokeos.flags.get(row[0] as number)
-    const said = pokeos.pronunciations.get(row[0] as number)
-    row.push(flags?.subLegendary ?? false, flags?.ultraBeast ?? false, flags?.paradox ?? false, said?.respelling ?? null, said?.ipa ?? null)
+const gameSort = new Map(data.game.map((row) => [row.slug as string, row.sort as number]))
+const pokedexEntry: Table = corpusEntries.entries
+    .toSorted((a, b) => a.ndex - b.ndex || gameSort.get(a.game)! - gameSort.get(b.game)! || Number(!!a.form) - Number(!!b.form))
+    .map((entry) => ({ ndex: entry.ndex, form: entry.form, game: entry.game, ...languageValues('text', entry.texts) }))
+for (const row of data.pokemon) {
+    const flags = pokeos.flags.get(row.ndex as number)
+    const said = pokeos.pronunciations.get(row.ndex as number)
+    row.is_sub_legendary = flags?.subLegendary ?? false
+    row.is_ultra_beast = flags?.ultraBeast ?? false
+    row.is_paradox = flags?.paradox ?? false
+    row.pronunciation = said?.respelling ?? null
+    row.pronunciation_ipa = said?.ipa ?? null
 }
 const shinyLocked = shinyLockedForms(pokeos.rows, data.forms, speciesSlug)
-data.form.columns.push('is_shiny_locked')
-for (const row of data.form.rows) row.push(shinyLocked.ids.has(row[0] as number))
+for (const row of data.form) row.is_shiny_locked = shinyLocked.ids.has(row.id as number)
 // Only games PokéAPI has no encounters for, so its rows take over once it has some.
-const pokeApiGames = new Set(data.encounter.rows.map((row) => row[2]))
+const pokeApiGames = new Set(data.encounter.map((row) => row.game))
 const pokeosForm = formResolver(data.forms, speciesSlug)
 const pokeosRowById = new Map(pokeos.rows.map((row) => [row.id, row]))
 // A form homedex lacks is left out rather than filed under the species' default form, which would be wrong.
@@ -173,10 +174,10 @@ const pokeosEncounters = pokeos.encounters.flatMap(([ndex, pokeosId, game, locat
         unplacedForms.add(row.identifier)
         return []
     }
-    return [[ndex, formId, game, location, method]]
+    return [{ ndex, form_id: formId, game, location, method }]
 })
-data.encounter.rows.push(...pokeosEncounters)
-const pokeosHash = hashOf(JSON.stringify([[...pokeos.flags], [...pokeos.pronunciations], [...shinyLocked.ids], pokeosEncounters]))
+data.encounter.push(...pokeosEncounters)
+const pokeosHash = hashOf(JSON.stringify([[...pokeos.flags], [...pokeos.pronunciations], [...shinyLocked.ids], valueLists(pokeosEncounters)]))
 
 const tables: [string, Table][] = [
     ['generation', data.generation],
@@ -199,13 +200,19 @@ const tables: [string, Table][] = [
     ['form_shiny', formShiny],
     ['encounter', data.encounter],
     ['evolution', data.evolution],
-    ['meta', { columns: ['key', 'value'], rows: [['source_pokeapi', POKEAPI_COMMIT], ['source_corpus', CORPUS_COMMIT], ['source_sprites', SPRITES_COMMIT], ['source_serebii', serebiiHash], ['source_bulbapedia', bulbapediaHash], ['source_pokeos', pokeosHash]] }]
+    [
+        'meta',
+        Object.entries({
+            source_pokeapi: POKEAPI_COMMIT, source_corpus: CORPUS_COMMIT, source_sprites: SPRITES_COMMIT,
+            source_serebii: serebiiHash, source_bulbapedia: bulbapediaHash, source_pokeos: pokeosHash
+        }).map(([key, value]) => ({ key, value }))
+    ]
 ]
 
 const body = [
     '-- Generated by `bun run data:build`. Do not edit; rebuild instead.',
     ...TABLES.map((table) => `DELETE FROM ${table};`),
-    ...tables.flatMap(([table, { columns, rows }]) => insert(table, columns, rows)),
+    ...tables.flatMap(([table, rows]) => insert(table, rows)),
     `INSERT INTO meta (key, value)
     SELECT 'count_pokemon', count(*) FROM pokemon
     UNION ALL SELECT 'count_forms', count(*) FROM form
@@ -254,26 +261,24 @@ for (const [game, { codes }] of evidence) {
 const placed = new Set(gameRows.map(([id]) => id))
 const nowhere = data.forms.filter((form) => depositable.has(form.id) && !placed.has(form.id))
 console.log(`    depositable but in no game: ${nowhere.length}`, nowhere.map((form) => form.slug).join(' '))
-const spriteColumn = data.form.columns.indexOf('sprite_key')
-const noArtwork = data.form.rows.filter((row) => row[spriteColumn] === null).map((row) => row[2])
-console.log(`  artwork: ${data.form.rows.length - noArtwork.length} of ${data.form.rows.length} forms`, noArtwork.join(' '))
-const shinyColumn = data.form.columns.indexOf('shiny_sprite_key')
-const noShiny = data.form.rows.filter((row) => row[spriteColumn] !== null && row[shinyColumn] === null).map((row) => row[2])
+const noArtwork = data.form.filter((row) => row.sprite_key === null).map((row) => row.slug)
+console.log(`  artwork: ${data.form.length - noArtwork.length} of ${data.form.length} forms`, noArtwork.join(' '))
+const noShiny = data.form.filter((row) => row.sprite_key !== null && row.shiny_sprite_key === null).map((row) => row.slug)
 console.log(`    with artwork but no shiny: ${noShiny.length}`, noShiny.join(' '))
 
-const byLanguage = Object.groupBy(origins.rows, ([, language]) => language as string)
+const byLanguage = Object.groupBy(origins, (row) => row.lang as string)
 console.log(
     `  etymology: ${Object.entries(byLanguage).map(([language, rows]) => `${language} ${rows!.length}`).join(', ')}`
 )
-console.log(`  Pokédex entries: ${pokedexEntry.rows.length}, game locations: ${availability.rows.length}`)
+console.log(`  Pokédex entries: ${pokedexEntry.length}, game locations: ${availability.length}`)
 if (corpusEntries.unmatched.length)
     console.log(`    corpus entries left out (no species or form label): ${corpusEntries.unmatched.length}, e.g. ${corpusEntries.unmatched.slice(0, 5).join('; ')}`)
 console.log(`  alphas: Legends: Arceus ${alphasLA.size} forms, Legends: Z-A ${alphasZA.size} forms`)
-console.log(`  shiny availability: ${new Set(formShiny.rows.map(([id]) => id)).size} forms, ${formShiny.rows.length} generation rows`)
+console.log(`  shiny availability: ${new Set(formShiny.map((row) => row.form_id)).size} forms, ${formShiny.length} generation rows`)
 console.log(`    labels that are not a main-series game, left out: ${[...skippedGames].join(', ')}`)
 console.log(
     `  pokeos: ${pokeos.pronunciations.size} pronunciations, ${shinyLocked.ids.size} shiny-locked forms,`,
-    `${pokeosEncounters.length} encounters (${Object.entries(Object.groupBy(pokeosEncounters, ([, , game]) => game as string)).map(([game, rows]) => `${game} ${rows!.length}`).join(', ')})`
+    `${pokeosEncounters.length} encounters (${Object.entries(Object.groupBy(pokeosEncounters, (row) => row.game)).map(([game, rows]) => `${game} ${rows!.length}`).join(', ')})`
 )
 console.log(`    shiny-locked forms homedex does not have: ${shinyLocked.unmatched.join(' ') || 'none'}`)
 if (unplacedForms.size) console.log(`  ⚠ pokeos encounters for forms homedex does not have, left out: ${[...unplacedForms].join(' ')}`)

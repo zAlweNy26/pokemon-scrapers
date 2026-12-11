@@ -70,17 +70,17 @@ describe('exclusivesOf', () => {
 
     test('obtainable in one version of the pair only, DLC rows included', () => {
         const rows = [
-            [1, 'scarlet', '', 'Area One', true],
-            [1, 'violet', '', null, false],
-            [2, 'scarlet', '', null, false],
-            [2, 'scarlet', 'the-hidden-treasure-of-area-zero', 'Kitakami', true],
-            [3, 'scarlet', '', 'Area One', true],
-            [3, 'violet', 'the-hidden-treasure-of-area-zero', 'Kitakami', true]
-        ] as const
+            { ndex: 1, game: 'scarlet', dlc: '', obtainable: true },
+            { ndex: 1, game: 'violet', dlc: '', obtainable: false },
+            { ndex: 2, game: 'scarlet', dlc: '', obtainable: false },
+            { ndex: 2, game: 'scarlet', dlc: 'the-hidden-treasure-of-area-zero', obtainable: true },
+            { ndex: 3, game: 'scarlet', dlc: '', obtainable: true },
+            { ndex: 3, game: 'violet', dlc: 'the-hidden-treasure-of-area-zero', obtainable: true }
+        ]
         expect(exclusivesOf(rows, siblings)).toEqual(new Set(['1|scarlet', '2|scarlet']))
     })
 
     test('a version alone in its group has no exclusives', () => {
-        expect(exclusivesOf([[1, 'legends-arceus', '', 'Fieldlands', true]], siblings)).toEqual(new Set())
+        expect(exclusivesOf([{ ndex: 1, game: 'legends-arceus', obtainable: true }], siblings)).toEqual(new Set())
     })
 })

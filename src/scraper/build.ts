@@ -8,10 +8,8 @@ import type { EvolutionConditions, FormCategory } from '@/db/schema'
 
 type Row = Record<string, string>
 
-export interface Table {
-    columns: string[]
-    rows: Value[][]
-}
+/** A table's rows by column name: each row's keys, in order, are its columns (`insert` in sql.ts). */
+export type Table = Record<string, Value>[]
 
 /** What the HOME matcher needs to know about a form. */
 export interface FormInfo {
@@ -128,6 +126,10 @@ const noTexts = () => Object.fromEntries(LANGUAGES.map((language) => [language, 
 
 export const languageColumns = (prefix: string) => LANGUAGES.map((language) => `${prefix}_${language}`)
 
+/** `texts` as `languageColumns(prefix)`, in LANGUAGES order. */
+export const languageValues = (prefix: string, texts: Texts): Record<string, string | null> =>
+    Object.fromEntries(LANGUAGES.map((language) => [`${prefix}_${language}`, texts[language]]))
+
 /** The shiny render of the same picture (`home/25` → `home/shiny/25`), or null. */
 const shinyOf = (key: string | null, artwork: Set<string>) => {
     const shiny = key?.replace(/^home\//, 'home/shiny/')
@@ -155,70 +157,66 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
         ].map(readTable)
     )
 
+    /** `prose` in English, keyed by `key`. */
+    const englishEffects = (prose: Row[], key: string) =>
+        new Map(prose.filter((row) => row.local_language_id === '9').map((row) => [row[key]!, text(row.effect)]))
+    /** The in-game description per language (the games', or none) and PokéAPI's English effect. */
+    const withTexts =
+        (description: (english: string) => Texts | undefined, effectOf: (row: Row) => string | null | undefined) =>
+        (row: Row, english: string) => ({
+            ...languageValues('description', description(english) ?? noTexts()),
+            effect: effectOf(row) ?? null
+        })
     /**
      * `slug` plus a name per language for each of `rows`: the games' own names where `game`
-     * finds PokéAPI's English one, else PokéAPI's.
+     * finds PokéAPI's English one, else PokéAPI's. `more` adds columns from the row and its English name.
      */
-    const namesTable = (rows: Row[], names: Row[], key: string, game: (english: string) => Texts | undefined): Table => {
+    const namesTable = (
+        rows: Row[],
+        names: Row[],
+        key: string,
+        game: (english: string) => Texts | undefined,
+        more: (row: Row, english: string) => Table[number] = () => ({})
+    ): Table => {
         const byId = byLanguage(names, key)
-        return {
-            columns: ['slug', ...languageColumns('name')],
-            rows: rows.map((row) => {
-                const pokeApi = localized(byId.get(row.id!), 'name')
-                return [row.identifier!, ...Object.values((pokeApi.en && game(pokeApi.en)) || pokeApi)]
-            })
-        }
+        return rows.map((row) => {
+            const pokeApi = localized(byId.get(row.id!), 'name')
+            const shown = (pokeApi.en && game(pokeApi.en)) || pokeApi
+            return { slug: row.identifier!, ...languageValues('name', shown), ...more(row, shown.en!) }
+        })
     }
     // Every type, `unknown` included: Arceus's ??? form has it. Move ids from 10000
     // are Colosseum/XD's shadow moves, which nothing here refers to.
     const typeTable = namesTable(types!, typeNames!, 'type_id', gameText.type)
     const mainAbilities = abilities!.filter((row) => row.is_main_series === '1')
     const gameMoves = moves!.filter((row) => Number(row.id) < 10000)
-    const abilityTable = namesTable(mainAbilities, abilityNames!, 'ability_id', gameText.ability)
-    const moveTable = namesTable(gameMoves, moveNames!, 'move_id', gameText.move)
+    const abilityEffects = englishEffects(abilityProse!, 'ability_id')
+    const moveEffects = englishEffects(moveProse!, 'move_effect_id')
+    const abilityTable = namesTable(
+        mainAbilities, abilityNames!, 'ability_id', gameText.ability,
+        withTexts(gameText.abilityDescription, (row) => abilityEffects.get(row.id!))
+    )
+    const moveTable = namesTable(
+        gameMoves, moveNames!, 'move_id', gameText.move,
+        withTexts(gameText.moveDescription, (row) => moveEffects.get(row.effect_id!))
+    )
 
     const groupOrder = new Map(versionGroups!.map((row) => [row.id!, Number(row.order)]))
 
     const groupById = indexBy(versionGroups!, 'id')
     const versionNamesById = byLanguage(versionNames!, 'version_id')
-    const gameTable: Table = {
-        columns: ['slug', 'version_group', 'generation', 'base_game', 'sort', ...languageColumns('name')],
-        rows: versions!
-            .toSorted(
-                (a, b) =>
-                    groupOrder.get(a.version_group_id!)! - groupOrder.get(b.version_group_id!)! || Number(a.id) - Number(b.id)
-            )
-            .map((row, sort) => {
-                const group = groupById.get(row.version_group_id!)!
-                return [
-                    row.identifier!, group.identifier!, Number(group.generation_id), DLC_BASE[row.identifier!] ?? null, sort,
-                    ...Object.values(localized(versionNamesById.get(row.id!), 'name'))
-                ]
-            })
-    }
-    /** `prose` in English, keyed by `key`. */
-    const englishEffects = (prose: Row[], key: string) =>
-        new Map(prose.filter((row) => row.local_language_id === '9').map((row) => [row[key]!, text(row.effect)]))
-    /**
-     * Adds the in-game description per language (the games', or none) and PokéAPI's English
-     * effect to `table`, whose rows are `rows` in order and whose second column is `name_en`.
-     */
-    const withTexts = (
-        table: Table,
-        rows: Row[],
-        description: (english: string) => Texts | undefined,
-        effectOf: (row: Row) => string | null | undefined
-    ) => {
-        table.columns.push(...languageColumns('description'), 'effect')
-        rows.forEach((row, i) => {
-            const tableRow = table.rows[i]!
-            tableRow.push(...Object.values(description(tableRow[1] as string) ?? noTexts()), effectOf(row) ?? null)
+    const gameTable: Table = versions!
+        .toSorted(
+            (a, b) => groupOrder.get(a.version_group_id!)! - groupOrder.get(b.version_group_id!)! || Number(a.id) - Number(b.id)
+        )
+        .map((row, sort) => {
+            const group = groupById.get(row.version_group_id!)!
+            return {
+                slug: row.identifier!, version_group: group.identifier!, generation: Number(group.generation_id),
+                base_game: DLC_BASE[row.identifier!] ?? null, sort,
+                ...languageValues('name', localized(versionNamesById.get(row.id!), 'name'))
+            }
         })
-    }
-    const abilityEffects = englishEffects(abilityProse!, 'ability_id')
-    const moveEffects = englishEffects(moveProse!, 'move_effect_id')
-    withTexts(abilityTable, mainAbilities, gameText.abilityDescription, (row) => abilityEffects.get(row.id!))
-    withTexts(moveTable, gameMoves, gameText.moveDescription, (row) => moveEffects.get(row.effect_id!))
 
     const pokemonById = indexBy(pokemonRows!, 'id')
     const regionById = indexBy(regions!, 'id')
@@ -228,76 +226,57 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
     const speciesNamesById = byLanguage(speciesNames!, 'pokemon_species_id')
     const formNamesById = byLanguage(formNames!, 'pokemon_form_id')
 
-    const generation: Table = {
-        columns: ['id', 'region', 'debut'],
-        rows: generations!.map((row) => {
-            const debut = debutYears.get(row.identifier!)
-            if (!debut) throw new Error(`Bulbapedia's "${GENERATION_PAGE}" page gives no debut year for ${row.identifier} - layout changed?`)
-            return [Number(row.id), regionById.get(row.main_region_id!)!.identifier!, debut]
-        })
-    }
+    const generation: Table = generations!.map((row) => {
+        const debut = debutYears.get(row.identifier!)
+        if (!debut) throw new Error(`Bulbapedia's "${GENERATION_PAGE}" page gives no debut year for ${row.identifier} - layout changed?`)
+        return { id: Number(row.id), region: regionById.get(row.main_region_id!)!.identifier!, debut }
+    })
 
     const growthRate = identifiers(growthRates!)
     const color = identifiers(colors!)
     const shape = identifiers(shapes!)
     const habitat = identifiers(habitats!)
 
-    const pokemon: Table = {
-        columns: [
-            'ndex', 'slug', 'gen', 'catch_rate', 'base_friendship', 'gender_rate', 'egg_cycles',
-            'evolution_chain', 'is_legendary', 'is_mythical', 'is_baby', 'has_gender_differences',
-            'forms_switchable', 'growth_rate', 'color', 'shape', 'habitat',
-            ...languageColumns('name'), ...languageColumns('category')
-        ],
-        rows: speciesRows!.map((row) => {
-            const names = speciesNamesById.get(row.id!)
-            return [
-                Number(row.id), row.identifier!, Number(row.generation_id), int(row.capture_rate),
-                int(row.base_happiness), int(row.gender_rate), int(row.hatch_counter),
-                Number(row.evolution_chain_id), row.is_legendary === '1', row.is_mythical === '1',
-                row.is_baby === '1', row.has_gender_differences === '1', row.forms_switchable === '1',
-                growthRate(row.growth_rate_id), color(row.color_id), shape(row.shape_id), habitat(row.habitat_id),
-                ...Object.values(gameText.species(Number(row.id)) ?? localized(names, 'name')),
-                ...Object.values(gameText.category(Number(row.id)) ?? localized(names, 'genus'))
-            ]
-        })
-    }
+    const pokemon: Table = speciesRows!.map((row) => {
+        const names = speciesNamesById.get(row.id!)
+        return {
+            ndex: Number(row.id), slug: row.identifier!, gen: Number(row.generation_id), catch_rate: int(row.capture_rate),
+            base_friendship: int(row.base_happiness), gender_rate: int(row.gender_rate), egg_cycles: int(row.hatch_counter),
+            evolution_chain: Number(row.evolution_chain_id), is_legendary: row.is_legendary === '1',
+            is_mythical: row.is_mythical === '1', is_baby: row.is_baby === '1',
+            has_gender_differences: row.has_gender_differences === '1', forms_switchable: row.forms_switchable === '1',
+            growth_rate: growthRate(row.growth_rate_id), color: color(row.color_id), shape: shape(row.shape_id),
+            habitat: habitat(row.habitat_id),
+            ...languageValues('name', gameText.species(Number(row.id)) ?? localized(names, 'name')),
+            ...languageValues('category', gameText.category(Number(row.id)) ?? localized(names, 'genus'))
+        }
+    })
 
     // National is the species' own ndex; the Conquest gallery is a spin-off's.
     const regional = (slug: string) => slug !== 'national' && slug !== 'conquest-gallery'
     const pokedex = identifiers(pokedexes!)
-    const pokedexTable: Table = {
-        columns: ['slug', 'region', 'main_series', ...languageColumns('name')],
-        rows: pokedexes!
-            .filter((row) => regional(row.identifier!))
-            .map((row) => [
-                row.identifier!, regionById.get(row.region_id!)?.identifier ?? null, row.is_main_series === '1',
-                // Ours, in one style (src/scraper/pokedex-names.ts); a Pokédex without one stops the build.
-                ...Object.values(
-                    POKEDEX_NAMES[row.identifier!] ??
-                        fail(`Pokédex "${row.identifier}" has no name in src/scraper/pokedex-names.ts`)
-                )
-            ])
-    }
-    const pokedexGame: Table = {
-        columns: ['pokedex', 'version_group'],
-        rows: pokedexVersionGroups!.flatMap((row) => {
-            const slug = pokedex(row.pokedex_id)!
-            return regional(slug) ? [[slug, groupById.get(row.version_group_id!)!.identifier!]] : []
-        })
-    }
-    const dexNumber: Table = {
-        columns: ['ndex', 'pokedex', 'number'],
-        rows: dexNumbers!.flatMap((row) => {
-            const name = pokedex(row.pokedex_id)!
-            return regional(name) ? [[Number(row.species_id), name, Number(row.pokedex_number)]] : []
-        })
-    }
+    const pokedexTable: Table = pokedexes!
+        .filter((row) => regional(row.identifier!))
+        .map((row) => ({
+            slug: row.identifier!, region: regionById.get(row.region_id!)?.identifier ?? null, main_series: row.is_main_series === '1',
+            // Ours, in one style (src/scraper/pokedex-names.ts); a Pokédex without one stops the build.
+            ...languageValues(
+                'name',
+                POKEDEX_NAMES[row.identifier!] ?? fail(`Pokédex "${row.identifier}" has no name in src/scraper/pokedex-names.ts`)
+            )
+        }))
+    const pokedexGame: Table = pokedexVersionGroups!.flatMap((row) => {
+        const slug = pokedex(row.pokedex_id)!
+        return regional(slug) ? [{ pokedex: slug, version_group: groupById.get(row.version_group_id!)!.identifier! }] : []
+    })
+    const dexNumber: Table = dexNumbers!.flatMap((row) => {
+        const name = pokedex(row.pokedex_id)!
+        return regional(name) ? [{ ndex: Number(row.species_id), pokedex: name, number: Number(row.pokedex_number) }] : []
+    })
 
-    const eggGroup: Table = {
-        columns: ['ndex', 'egg_group'],
-        rows: speciesEggGroups!.map((row) => [Number(row.species_id), eggGroupById.get(row.egg_group_id!)!.identifier!])
-    }
+    const eggGroup: Table = speciesEggGroups!.map((row) => ({
+        ndex: Number(row.species_id), egg_group: eggGroupById.get(row.egg_group_id!)!.identifier!
+    }))
 
     const typesByPokemon = Map.groupBy(pokemonTypes!, (row) => row.pokemon_id!)
     const typesByForm = Map.groupBy(formTypes!, (row) => row.pokemon_form_id!)
@@ -309,16 +288,9 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
     /** PokéAPI `pokemon.id` → its own default form's id: encounters are recorded per variety. */
     const varietyForm = new Map<string, number>()
     const switchable = new Set(speciesRows!.filter((row) => row.forms_switchable === '1').map((row) => Number(row.id)))
-    const form: Table = {
-        columns: [
-            'id', 'ndex', 'slug', ...languageColumns('name'), 'is_default', 'depositable',
-            'height_m', 'weight_kg', ...STAT_COLUMNS, ...STAT_COLUMNS.map((stat) => `ev_${stat}`),
-            'base_experience', 'sprite_key', 'shiny_sprite_key', 'category'
-        ],
-        rows: []
-    }
-    const formType: Table = { columns: ['form_id', 'slot', 'type'], rows: [] }
-    const formAbility: Table = { columns: ['form_id', 'slot', 'ability', 'is_hidden'], rows: [] }
+    const form: Table = []
+    const formType: Table = []
+    const formAbility: Table = []
 
     for (const row of formRows!) {
         const variety = pokemonById.get(row.pokemon_id!)!
@@ -369,26 +341,29 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
         // The shiny of the same picture, never another form's: Mothim's cloaks share one.
         const shinySpriteKey = shinyOf(spriteKey, artwork)
 
-        form.rows.push([
-            id, ndex, row.identifier!, ...Object.values(formNames), isDefault, false,
+        form.push({
+            id, ndex, slug: row.identifier!, ...languageValues('name', formNames), is_default: isDefault, depositable: false,
             // 0 is PokéAPI's "unknown" (Eternamax Eternatus weighs "???"), not a weight.
-            int(variety.height) ? int(variety.height)! / 10 : null,
-            int(variety.weight) ? int(variety.weight)! / 10 : null,
-            ...STAT_COLUMNS.map((_, index) => stats.get(String(index + 1)) ?? null),
-            ...STAT_COLUMNS.map((_, index) => (effortKnown ? (effort.get(String(index + 1)) ?? 0) : null)),
-            int(variety.base_experience),
-            spriteKey,
-            shinySpriteKey
-        ])
+            height_m: int(variety.height) ? int(variety.height)! / 10 : null,
+            weight_kg: int(variety.weight) ? int(variety.weight)! / 10 : null,
+            ...Object.fromEntries(STAT_COLUMNS.map((stat, index) => [stat, stats.get(String(index + 1)) ?? null])),
+            ...Object.fromEntries(
+                STAT_COLUMNS.map((stat, index) => [`ev_${stat}`, effortKnown ? (effort.get(String(index + 1)) ?? 0) : null])
+            ),
+            base_experience: int(variety.base_experience),
+            sprite_key: spriteKey,
+            shiny_sprite_key: shinySpriteKey
+        })
 
         const typeRows = typesByForm.get(row.id!) ?? typesByPokemon.get(row.pokemon_id!) ?? []
         for (const typeRow of typeRows)
-            formType.rows.push([id, Number(typeRow.slot), typeById.get(typeRow.type_id!)!.identifier!])
+            formType.push({ form_id: id, slot: Number(typeRow.slot), type: typeById.get(typeRow.type_id!)!.identifier! })
 
         for (const abilityRow of abilitiesByPokemon.get(row.pokemon_id!) ?? [])
-            formAbility.rows.push([
-                id, Number(abilityRow.slot), abilityById.get(abilityRow.ability_id!)!.identifier!, abilityRow.is_hidden === '1'
-            ])
+            formAbility.push({
+                form_id: id, slot: Number(abilityRow.slot), ability: abilityById.get(abilityRow.ability_id!)!.identifier!,
+                is_hidden: abilityRow.is_hidden === '1'
+            })
 
         const english = formNamesById.get(row.id!)?.get('9')
         if (row.is_default === '1') varietyForm.set(row.pokemon_id!, id)
@@ -405,13 +380,13 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
         })
     }
 
-    // Rows and `forms` run in step; the default form's signature is only known once all are read.
+    // The default form's signature is only known once all are read.
     const defaults = new Map(read.filter((entry) => entry.isDefault).map((entry) => [entry.ndex, entry]))
     const forms: FormInfo[] = read.map(({ identifier, ...entry }) => ({
         ...entry,
         category: categoryOf(entry, { battleOnly: entry.battleOnly, identifier, switchable: switchable.has(entry.ndex) }, defaults.get(entry.ndex))
     }))
-    form.rows.forEach((row, index) => row.push(forms[index]!.category))
+    const formById = new Map(forms.map((entry) => [entry.id, entry]))
 
     // `venusaur-gmax` is Venusaur's; a Gigantamax form named after the species
     // (`alcremie-gmax`) serves every form of it that is not battle-only.
@@ -426,17 +401,16 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
     // female render of the same picture. A species PokéAPI splits by gender (Meowstic) gets
     // none: its female is already a form, and would be counted twice.
     const splitByGender = new Set(forms.filter((entry) => entry.category === 'gender').map((entry) => entry.ndex))
-    const spriteColumn = form.columns.indexOf('sprite_key')
-    form.columns.push('female_sprite_key', 'female_shiny_sprite_key')
-    form.rows.forEach((row, index) => {
-        const key = row[spriteColumn] as string | null
+    for (const row of form) {
+        const entry = formById.get(row.id as number)!
+        row.category = entry.category
+        const key = row.sprite_key as string | null
         const female = key && !key.startsWith('home/female/') ? key.replace(/^home\//, 'home/female/') : null
-        const own = female && artwork.has(female) && !splitByGender.has(forms[index]!.ndex) ? female : null
-        row.push(own, shinyOf(own, artwork))
-    })
-
-    form.columns.push('can_gigantamax')
-    form.rows.forEach((row, index) => row.push(canGigantamax.has(forms[index]!.id)))
+        const own = female && artwork.has(female) && !splitByGender.has(entry.ndex) ? female : null
+        row.female_sprite_key = own
+        row.female_shiny_sprite_key = shinyOf(own, artwork)
+        row.can_gigantamax = canGigantamax.has(entry.id)
+    }
 
     // Slot- and level-range rows collapse to one per (form, game, location, method).
     const areaById = indexBy(locationAreas!, 'id')
@@ -445,20 +419,20 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
     const methodById = indexBy(encounterMethods!, 'id')
     const versionById = indexBy(versions!, 'id')
     const seen = new Set<string>()
-    const encounter: Table = { columns: ['ndex', 'form_id', 'game', 'location', 'method'], rows: [] }
+    const encounter: Table = []
 
     for (const row of encounters!) {
-        const values = [
-            Number(pokemonById.get(row.pokemon_id!)!.species_id),
-            varietyForm.get(row.pokemon_id!)!,
-            versionById.get(row.version_id!)!.identifier!,
-            locationById.get(areaById.get(row.location_area_id!)!.location_id!)!.identifier!,
-            methodById.get(slotById.get(row.encounter_slot_id!)!.encounter_method_id!)!.identifier!
-        ]
-        const key = values.join('|')
+        const values = {
+            ndex: Number(pokemonById.get(row.pokemon_id!)!.species_id),
+            form_id: varietyForm.get(row.pokemon_id!)!,
+            game: versionById.get(row.version_id!)!.identifier!,
+            location: locationById.get(areaById.get(row.location_area_id!)!.location_id!)!.identifier!,
+            method: methodById.get(slotById.get(row.encounter_slot_id!)!.encounter_method_id!)!.identifier!
+        }
+        const key = Object.values(values).join('|')
         if (seen.has(key)) continue
         seen.add(key)
-        encounter.rows.push(values)
+        encounter.push(values)
     }
 
     const speciesById = indexBy(speciesRows!, 'id')
@@ -469,20 +443,17 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
         gender: identifiers(genders!), location: identifiers(locations!), region: identifiers(regions!),
         species: identifiers(speciesRows!), natures: natures!
     }
-    const evolution: Table = {
-        columns: ['id', 'from_ndex', 'ndex', 'from_form_id', 'into_form_id', 'trigger', 'game', 'is_default', 'conditions'],
-        rows: evolutions!.map((row) => [
-            Number(row.id),
-            Number(speciesById.get(row.evolved_species_id!)!.evolves_from_species_id),
-            Number(row.evolved_species_id),
-            int(row.required_pokemon_form_id),
-            int(row.evolved_pokemon_form_id),
-            trigger(row.evolution_trigger_id)!,
-            game(row.version_group_id)!,
-            row.is_default === '1',
-            JSON.stringify(evolutionConditions(row, lookups))
-        ])
-    }
+    const evolution: Table = evolutions!.map((row) => ({
+        id: Number(row.id),
+        from_ndex: Number(speciesById.get(row.evolved_species_id!)!.evolves_from_species_id),
+        ndex: Number(row.evolved_species_id),
+        from_form_id: int(row.required_pokemon_form_id),
+        into_form_id: int(row.evolved_pokemon_form_id),
+        trigger: trigger(row.evolution_trigger_id)!,
+        game: game(row.version_group_id)!,
+        is_default: row.is_default === '1',
+        conditions: JSON.stringify(evolutionConditions(row, lookups))
+    }))
 
     return {
         generation, pokemon, eggGroup, dexNumber, form, formType, formAbility, encounter, evolution, forms,

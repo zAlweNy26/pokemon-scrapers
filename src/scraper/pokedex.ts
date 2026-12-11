@@ -96,10 +96,10 @@ export const availabilityOf = (
  * a version alone in its group (Legends: Arceus) has no exclusives.
  */
 export const exclusivesOf = (
-    rows: readonly (readonly [number, string, string, string | null, boolean])[],
+    rows: readonly { ndex: number; game: string; obtainable: boolean }[],
     siblings: Map<string, string[]>
 ): Set<string> => {
-    const obtainable = new Set(rows.filter((row) => row[4]).map(([ndex, game]) => `${ndex}|${game}`))
+    const obtainable = new Set(rows.filter((row) => row.obtainable).map(({ ndex, game }) => `${ndex}|${game}`))
     return new Set(
         [...obtainable].filter((key) => {
             const [ndex, game] = key.split('|') as [string, string]

@@ -1,5 +1,8 @@
 export type Value = string | number | boolean | null
 
+/** One table row by column name; its keys, in order, are the INSERT's columns. */
+export type Row = Record<string, Value>
+
 /** The built dataset: written by `data:build`, read by check, sprite upload and publish. */
 export const DATASET = new URL('../../data/dataset.sql', import.meta.url).pathname
 
@@ -34,19 +37,22 @@ export const literal = (value: Value): string => {
 /**
  * Multi-row INSERTs, split so that no statement exceeds D1's limit. Values are
  * written inline because a file load has no bound parameters - which is why
- * `literal` doubles every quote.
+ * `literal` doubles every quote. The columns are the first row's keys, in order;
+ * every other row must have exactly those.
  */
-export const insert = (table: string, columns: string[], rows: Value[][]): string[] => {
+export const insert = (table: string, rows: Row[]): string[] => {
+    const columns = Object.keys(rows[0] ?? {})
     const prefix = `INSERT INTO ${table} (${columns.join(', ')}) VALUES\n`
     const statements: string[] = []
     let chunk: string[] = []
     let size = 0
 
     for (const row of rows) {
-        if (row.length !== columns.length)
-            throw new Error(`${table}: row has ${row.length} values for ${columns.length} columns`)
+        const keys = Object.keys(row)
+        if (keys.length !== columns.length || !columns.every((column) => Object.hasOwn(row, column)))
+            throw new Error(`${table}: row has columns ${keys.join(', ')}, not ${columns.join(', ')}`)
 
-        const tuple = `(${row.map(literal).join(', ')})`
+        const tuple = `(${columns.map((column) => literal(row[column] as Value)).join(', ')})`
         const bytes = Buffer.byteLength(tuple) + 2
 
         if (chunk.length && size + bytes > MAX_STATEMENT_BYTES) {
