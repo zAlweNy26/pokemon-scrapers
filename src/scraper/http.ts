@@ -1,4 +1,5 @@
 import { mkdir } from 'node:fs/promises'
+import { hashOf } from './sql'
 
 /**
  * The only way the scraper talks to a website. Serebii's permission is conditional
@@ -25,9 +26,7 @@ interface Cached {
 let queue: Promise<unknown> = Promise.resolve()
 let lastRequestAt = 0
 
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-const keyOf = (url: string) => new Bun.CryptoHasher('sha256').update(url).digest('hex').slice(0, 32)
+const keyOf = (url: string) => hashOf(url, 32)
 
 /** Seconds from Retry-After (either form), else exponential backoff. */
 const backoffMs = (response: Response, attempt: number) => {
@@ -42,7 +41,7 @@ const backoffMs = (response: Response, attempt: number) => {
 const request = async (url: string, cached: Cached | null): Promise<Response> => {
     for (let attempt = 1; ; attempt++) {
         const wait = lastRequestAt + DELAY_MS - Date.now()
-        if (wait > 0) await sleep(wait)
+        if (wait > 0) await Bun.sleep(wait)
         lastRequestAt = Date.now()
 
         const headers: Record<string, string> = { 'user-agent': USER_AGENT }
@@ -62,7 +61,7 @@ const request = async (url: string, cached: Cached | null): Promise<Response> =>
         if (attempt >= MAX_ATTEMPTS)
             throw new Error(`${url}: HTTP ${response.status} after ${attempt} attempts - stopping`)
 
-        await sleep(backoffMs(response, attempt))
+        await Bun.sleep(backoffMs(response, attempt))
     }
 }
 
@@ -74,7 +73,7 @@ const request = async (url: string, cached: Cached | null): Promise<Response> =>
 export const fetchPage = (
     url: string,
     { charset = 'utf-8', maxAgeDays = 1 }: { charset?: 'utf-8' | 'windows-1252'; maxAgeDays?: number } = {}
-): Promise<{ body: string; fetchedAt: string }> => {
+): Promise<string> => {
     const run = async () => {
         await mkdir(CACHE_DIR, { recursive: true })
         const key = keyOf(url)
@@ -83,17 +82,16 @@ export const fetchPage = (
         const cached: Cached | null = (await metaFile.exists()) ? await metaFile.json() : null
 
         if (cached && (await bodyFile.exists()) && Date.now() - Date.parse(cached.fetchedAt) < maxAgeDays * DAY_MS)
-            return { body: new TextDecoder(charset).decode(await bodyFile.arrayBuffer()), fetchedAt: cached.fetchedAt }
+            return new TextDecoder(charset).decode(await bodyFile.arrayBuffer())
 
         const response = await request(url, cached)
 
         if (response.status === 304 && cached && (await bodyFile.exists()))
-            return { body: new TextDecoder(charset).decode(await bodyFile.arrayBuffer()), fetchedAt: cached.fetchedAt }
+            return new TextDecoder(charset).decode(await bodyFile.arrayBuffer())
 
         if (!response.ok) throw new Error(`${url}: HTTP ${response.status} - stopping`)
 
         const bytes = await response.arrayBuffer()
-        const fetchedAt = new Date().toISOString()
         await Bun.write(bodyFile, bytes)
         await Bun.write(
             metaFile,
@@ -101,11 +99,11 @@ export const fetchPage = (
                 url,
                 etag: response.headers.get('etag'),
                 lastModified: response.headers.get('last-modified'),
-                fetchedAt
+                fetchedAt: new Date().toISOString()
             } satisfies Cached)
         )
 
-        return { body: new TextDecoder(charset).decode(bytes), fetchedAt }
+        return new TextDecoder(charset).decode(bytes)
     }
 
     // Single flight: every call waits for the previous one, whatever the caller does.

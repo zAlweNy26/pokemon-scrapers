@@ -4,7 +4,7 @@ import type { ShinyStatus } from '@/db/schema'
 
 export const SHINY_PAGE = 'List of unobtainable Shiny Pokémon'
 
-export interface ShinyCell {
+interface ShinyCell {
     status: ShinyStatus
     /** The games the cell names ("USUM; PE"), as the page abbreviates them; null for the whole generation. */
     games: string | null

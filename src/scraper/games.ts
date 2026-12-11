@@ -1,5 +1,5 @@
 import type { FormInfo } from './build'
-import { fetchPage } from './http'
+import { fetchSerebii } from './serebii'
 
 /**
  * Each HOME-connected game's Serebii folder, keyed by PokéAPI version-group
@@ -17,6 +17,9 @@ interface GameSource {
     /** Regions whose evidence also brings the species' default form. */
     speciesFollowsRegions?: string[]
 }
+
+/** Legends: Arceus's gift-only forms (Request 83, Bulbapedia): never wild, so never alphas either. */
+export const LEGENDS_ARCEUS_GIFTS = ['vulpix-alola', 'ninetales-alola']
 
 const GAMES: Record<string, GameSource> = {
     'lets-go-pikachu-lets-go-eevee': {
@@ -42,9 +45,9 @@ const GAMES: Record<string, GameSource> = {
     },
     'legends-arceus': {
         folder: 'legendsarceus',
-        // Gifts in Request 83 (Bulbapedia); its pages show only the Kantonian icons. Its other
-        // regional forms of Kanto species are not in the game.
-        forms: ['vulpix-alola', 'ninetales-alola']
+        // Its pages show only the Kantonian icons of its gifts. Its other regional forms of
+        // Kanto species are not in the game.
+        forms: LEGENDS_ARCEUS_GIFTS
     },
     'scarlet-violet': {
         folder: 'scarletviolet',
@@ -89,19 +92,16 @@ export interface GameEvidence extends Omit<GameSource, 'folder'> {
     codes: Set<string>
 }
 
-const serebii = async (path: string) =>
-    (await fetchPage(`https://www.serebii.net/${path}`, { charset: 'windows-1252' })).body
-
 /** One polite request per page; ~24 pages with the indexes, reused from the cache for 24 hours. */
 export const fetchGameEvidence = async (): Promise<Map<string, GameEvidence>> => {
     const evidence = new Map<string, GameEvidence>()
 
     for (const [game, { folder, ...rules }] of Object.entries(GAMES)) {
-        const pages = availabilityPages(await serebii(`${folder}/`), folder)
+        const pages = availabilityPages(await fetchSerebii(`${folder}/`), folder)
         if (!pages.length) throw new Error(`Serebii ${folder}/: no Pokémon list linked - layout changed?`)
         const codes = new Set<string>()
         for (const page of pages) {
-            const found = parseGameCodes(await serebii(`${folder}/${page}.shtml`))
+            const found = parseGameCodes(await fetchSerebii(`${folder}/${page}.shtml`))
             if (!found.size) throw new Error(`Serebii ${folder}/${page}: no Pokémon found - layout changed?`)
             for (const code of found) codes.add(code)
         }

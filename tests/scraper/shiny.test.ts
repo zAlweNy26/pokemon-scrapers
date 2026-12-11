@@ -46,7 +46,7 @@ describe('shinyTableOf', () => {
 })
 
 const form = (id: number, slug: string, speciesName: string, formName: string | null): FormInfo => ({
-    id, ndex: 0, slug, isDefault: formName === null, pokemonName: null, formName, speciesName, signature: ''
+    id, ndex: 0, slug, isDefault: formName === null, pokemonName: null, formName, speciesName, signature: '', battleOnly: false, category: formName === null ? 'default' : 'variant'
 })
 const forms = [
     form(1, 'articuno', 'Articuno', null),

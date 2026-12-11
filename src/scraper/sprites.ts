@@ -1,5 +1,5 @@
-import { $ } from 'bun'
 import { readdir } from 'node:fs/promises'
+import { checkoutPinned } from './git'
 
 /**
  * PokéAPI's sprite repository, read from a git checkout. Pinned so a build is
@@ -16,18 +16,8 @@ const FOLDERS = ['home', 'home/shiny', 'home/female', 'home/shiny/female']
 const ARTWORK_PATTERNS = FOLDERS.map((folder) => `/sprites/pokemon/other/${folder}/*.png`)
 
 /** The repository is ~27 GB; a blobless sparse clone downloads only the HOME renders (~3,260 PNGs). */
-export const checkoutArtwork = async (): Promise<void> => {
-    if (!(await Bun.file(`${DIR}.git/HEAD`).exists()))
-        await $`git clone --quiet --depth 1 --filter=blob:none --no-checkout ${REPO} ${DIR}`
-
-    const head = (await $`git -C ${DIR} rev-parse HEAD`.nothrow().text()).trim()
-    // Re-set every run, so a checkout made for other folders switches over.
-    await $`git -C ${DIR} sparse-checkout set --no-cone ${ARTWORK_PATTERNS}`
-    if (head === SPRITES_COMMIT && (await Bun.file(`${ARTWORK_DIR}home/1.png`).exists())) return
-
-    await $`git -C ${DIR} fetch --quiet --depth 1 origin ${SPRITES_COMMIT}`
-    await $`git -C ${DIR} checkout --quiet ${SPRITES_COMMIT}`
-}
+export const checkoutArtwork = () =>
+    checkoutPinned({ repo: REPO, dir: DIR, commit: SPRITES_COMMIT, sparse: ['--no-cone', ...ARTWORK_PATTERNS], ready: `${ARTWORK_DIR}home/1.png` })
 
 const stems = async (dir: string) =>
     (await readdir(dir)).filter((file) => file.endsWith('.png')).map((file) => file.slice(0, -4))

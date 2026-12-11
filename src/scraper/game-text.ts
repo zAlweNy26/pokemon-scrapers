@@ -27,7 +27,7 @@ export interface GameText {
 export const DROPPED_MOVE = /^This move can.t be used\. It.s recommended that this move is forgotten\./
 
 /** Labels match across sources despite typography: PokéAPI writes ' where the games write ’. */
-export const englishKey = (text: string) => text.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
+const englishKey = (text: string) => text.replace(/[’‘]/g, "'").replace(/\s+/g, ' ').trim().toLowerCase()
 
 /**
  * PokéAPI's English label for a form → HOME's, where the two name the same form in different

@@ -55,7 +55,7 @@ export const placeOf = ({ location_identifier: location, description }: Encounte
     return location
 }
 
-const get = async (path: string) => JSON.parse((await fetchPage(`${API}/${path}`, { maxAgeDays: 30 })).body)
+const get = async (path: string) => JSON.parse(await fetchPage(`${API}/${path}`, { maxAgeDays: 30 }))
 
 type HomedexForm = { id: number; ndex: number; slug: string; isDefault: boolean }
 

@@ -22,7 +22,7 @@ test(
         ]
         globalThis.fetch = (async () => replies.shift()!) as unknown as typeof fetch
 
-        expect((await fetchPage(PAGE)).body).toBe('{"query":{}}')
+        expect(await fetchPage(PAGE)).toBe('{"query":{}}')
         expect(await Bun.file(`${CACHE}${key}.body`).text()).toBe('{"query":{}}')
     },
     // The fetcher keeps 5 s between requests, retries included.

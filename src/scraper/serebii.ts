@@ -8,7 +8,8 @@ export interface SerebiiEntry {
     label: string
 }
 
-const BASE = 'https://www.serebii.net'
+/** A Serebii page by its path (`swordshield/`), decoded as the windows-1252 it is. */
+export const fetchSerebii = (path: string) => fetchPage(`https://www.serebii.net/${path}`, { charset: 'windows-1252' })
 
 /** The HTML entities Serebii uses in labels; anything else is left for the match report to flag. */
 const ENTITIES: Record<string, string> = { amp: '&', quot: '"', apos: "'", eacute: 'é', lt: '<', gt: '>', nbsp: ' ' }
@@ -42,7 +43,4 @@ export const parseDepositable = (html: string): SerebiiEntry[] => {
     return entries
 }
 
-export const fetchDepositable = async () => {
-    const { body, fetchedAt } = await fetchPage(`${BASE}/pokemonhome/depositablepokemon.shtml`, { charset: 'windows-1252' })
-    return { entries: parseDepositable(body), fetchedAt }
-}
+export const fetchDepositable = async () => parseDepositable(await fetchSerebii('pokemonhome/depositablepokemon.shtml'))

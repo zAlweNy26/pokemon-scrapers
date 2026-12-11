@@ -36,7 +36,7 @@ describe('zaAlphaRowsOf', () => {
 })
 
 const form = (id: number, ndex: number, slug: string, isDefault = false): FormInfo => ({
-    id, ndex, slug, isDefault, pokemonName: null, formName: null, speciesName: '', signature: ''
+    id, ndex, slug, isDefault, pokemonName: null, formName: null, speciesName: '', signature: '', battleOnly: false, category: isDefault ? 'default' : 'variant'
 })
 const forms = [
     form(52, 52, 'meowth', true), form(10107, 52, 'meowth-alola'), form(10161, 52, 'meowth-galar'),

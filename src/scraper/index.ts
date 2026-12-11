@@ -9,7 +9,7 @@
  * or a dataset that does not pass `check`.
  */
 import { alphaFormsOf, legendsArceusAlphas, ZA_ALPHA_PAGE, zaAlphaRowsOf } from './alpha'
-import { GENERATION_PAGE, buildFromPokeApi, debutYearsOf, type Table } from './build'
+import { GENERATION_PAGE, buildFromPokeApi, debutYearsOf, languageColumns, type Table } from './build'
 import { TABLES, check, counts, diff, openDatabase } from './database'
 import { fetchGameColors, fetchSpeciesPages, fetchWikitext } from './bulbapedia'
 import { originsOf } from './etymology'
@@ -17,12 +17,12 @@ import { ORIGIN_MARKS, availabilityOf, exclusivesOf } from './pokedex'
 import { dexEntriesFromCorpus } from './dex-entries'
 import { fetchGameEvidence, homeGames } from './games'
 import { matchEntry } from './match'
-import { LANGUAGES, POKEAPI_COMMIT, checkoutPokeApi, readTable } from './pokeapi'
+import { POKEAPI_COMMIT, checkoutPokeApi, readTable } from './pokeapi'
 import { fetchPokeos, formResolver, shinyLockedForms } from './pokeos'
 import { fetchDepositable } from './serebii'
 import { SHINY_PAGE, shinyRowsOf, shinyTableOf } from './shiny'
 import { SPRITES_COMMIT, artworkKeys, checkoutArtwork } from './sprites'
-import { DATASET, STAMP, insert, literal, versionOf } from './sql'
+import { DATASET, STAMP, hashOf, insert, literal, versionOf } from './sql'
 import { CORPUS_COMMIT, checkoutCorpus } from './corpus'
 import { loadGameText } from './game-text'
 
@@ -45,7 +45,7 @@ data.game.columns.push('color')
 data.game.rows.forEach((row, i) => row.push(gameColors[i]!))
 
 // HOME: which forms can be stored, from Serebii's box list.
-const { entries } = await fetchDepositable()
+const entries = await fetchDepositable()
 const matches = entries.map((entry) => matchEntry(entry, data.forms))
 const unresolved = matches.filter((match) => match.kind !== 'matched')
 
@@ -60,8 +60,7 @@ if (unresolved.length)
 const depositable = new Set(matches.flatMap((match) => (match.kind === 'matched' ? match.forms.map((form) => form.id) : [])))
 
 // HOME cannot store battle-only forms; a match landing on one means the matcher went wrong.
-const battleOnly = new Set((await readTable('pokemon_forms')).filter((row) => row.is_battle_only === '1').map((row) => Number(row.id)))
-const wrong = data.forms.filter((form) => depositable.has(form.id) && battleOnly.has(form.id))
+const wrong = data.forms.filter((form) => depositable.has(form.id) && form.battleOnly)
 if (wrong.length) fail(`Serebii entries matched battle-only forms: ${wrong.map((form) => form.slug).join(' ')}`)
 
 // Per game: which depositable forms can be moved in, from each game's availability pages.
@@ -76,10 +75,7 @@ const evidence = await fetchGameEvidence()
 const gameRows = homeGames(data.forms, depositable, formsByCode, evidence)
 
 // What was used, not when it was fetched: unchanged pages must not change the version.
-const serebiiHash = new Bun.CryptoHasher('sha256')
-    .update(JSON.stringify([entries, [...evidence].map(([game, { codes }]) => [game, [...codes].sort()])]))
-    .digest('hex')
-    .slice(0, 12)
+const serebiiHash = hashOf(JSON.stringify([entries, [...evidence].map(([game, { codes }]) => [game, [...codes].sort()])]))
 
 const depositableColumn = data.form.columns.indexOf('depositable')
 for (const row of data.form.rows) row[depositableColumn] = depositable.has(row[0] as number)
@@ -138,10 +134,7 @@ const strayAlphas = data.forms.filter((form) => alphasZA.has(form.id) && deposit
 if (strayAlphas.length) fail(`Legends: Z-A alphas HOME cannot move into it (src/scraper/games.ts): ${strayAlphas.map((form) => form.slug).join(' ')}`)
 data.form.columns.push('alpha_legends_arceus', 'alpha_legends_za')
 for (const row of data.form.rows) row.push(alphasLA.has(row[0] as number), alphasZA.has(row[0] as number))
-const bulbapediaHash = new Bun.CryptoHasher('sha256')
-    .update(JSON.stringify([origins.rows, availability.rows, formShiny.rows, [...alphasZA], gameColors]))
-    .digest('hex')
-    .slice(0, 12)
+const bulbapediaHash = hashOf(JSON.stringify([origins.rows, availability.rows, formShiny.rows, [...alphasZA], gameColors]))
 
 // Species flags, pronunciations, shiny locks, and encounters for the games
 // PokéAPI has none for, from pokeos.com.
@@ -152,7 +145,7 @@ const speciesSlug = new Map(data.pokemon.rows.map((row) => [row[0] as number, ro
 const corpusEntries = await dexEntriesFromCorpus(speciesSlug, gameText.formLabelAt)
 const gameSort = new Map(data.game.rows.map((row) => [row[0] as string, row[data.game.columns.indexOf('sort')] as number]))
 const pokedexEntry: Table = {
-    columns: ['ndex', 'form', 'game', ...LANGUAGES.map((language) => `text_${language}`)],
+    columns: ['ndex', 'form', 'game', ...languageColumns('text')],
     rows: corpusEntries.entries
         .toSorted((a, b) => a.ndex - b.ndex || gameSort.get(a.game)! - gameSort.get(b.game)! || Number(!!a.form) - Number(!!b.form))
         .map((entry) => [entry.ndex, entry.form, entry.game, ...Object.values(entry.texts)])
@@ -183,10 +176,7 @@ const pokeosEncounters = pokeos.encounters.flatMap(([ndex, pokeosId, game, locat
     return [[ndex, formId, game, location, method]]
 })
 data.encounter.rows.push(...pokeosEncounters)
-const pokeosHash = new Bun.CryptoHasher('sha256')
-    .update(JSON.stringify([[...pokeos.flags], [...pokeos.pronunciations], [...shinyLocked.ids], pokeosEncounters]))
-    .digest('hex')
-    .slice(0, 12)
+const pokeosHash = hashOf(JSON.stringify([[...pokeos.flags], [...pokeos.pronunciations], [...shinyLocked.ids], pokeosEncounters]))
 
 const tables: [string, Table][] = [
     ['generation', data.generation],

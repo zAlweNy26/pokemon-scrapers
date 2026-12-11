@@ -44,7 +44,7 @@ const templates = (text: string, prefix: string) =>
 const labelsOf = (named: Record<string, string>) =>
     ['v', 'v2', 'v3', 'v4'].map((key) => named[key]).filter((label): label is string => !!label)
 
-export interface Parsed<Row> {
+interface Parsed<Row> {
     rows: Row[]
     /** Labels that are not a main-series game, for the build to report. */
     skipped: Set<string>

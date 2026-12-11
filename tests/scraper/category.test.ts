@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test'
 import { categoryOf, type FormInfo } from '@/scraper/build'
 
 const form = (slug: string, formName: string | null, signature = 'base', isDefault = false): FormInfo => ({
-    id: 1, ndex: 1, slug, isDefault, pokemonName: null, formName, speciesName: 'X', signature
+    id: 1, ndex: 1, slug, isDefault, pokemonName: null, formName, speciesName: 'X', signature, battleOnly: false, category: 'variant'
 })
 const facts = { battleOnly: false, identifier: '', switchable: false }
 const base = form('x', null, 'base', true)

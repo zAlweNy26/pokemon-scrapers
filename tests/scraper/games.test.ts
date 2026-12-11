@@ -15,6 +15,8 @@ const form = (slug: string, ndex: number, options: Partial<FormInfo> = {}): Form
     formName: null,
     speciesName: slug.split('-')[0]!,
     signature: SAME,
+    battleOnly: false,
+    category: 'variant',
     ...options
 })
 

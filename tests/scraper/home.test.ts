@@ -36,7 +36,9 @@ const form = (slug: string, ndex: number, pokemonName: string | null, formName: 
     pokemonName,
     formName,
     speciesName: { 105: 'Marowak', 201: 'Unown', 869: 'Alcremie', 3: 'Venusaur', 678: 'Meowstic' }[ndex]!,
-    signature: ''
+    signature: '',
+    battleOnly: false,
+    category: isDefault ? 'default' : 'variant'
 })
 
 const FORMS = [

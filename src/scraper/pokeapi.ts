@@ -1,5 +1,5 @@
-import { $ } from 'bun'
 import { parseCsv } from './csv'
+import { checkoutPinned } from './git'
 
 /**
  * PokéAPI's CSV data, read from a git checkout - zero requests to PokéAPI's servers.
@@ -12,18 +12,8 @@ const DIR = new URL('../../.cache/pokeapi/', import.meta.url).pathname
 const CSV_DIR = `${DIR}data/v2/csv/`
 
 /** A shallow, sparse clone holding only data/v2/csv, checked out at POKEAPI_COMMIT. */
-export const checkoutPokeApi = async (): Promise<void> => {
-    if (!(await Bun.file(`${DIR}.git/HEAD`).exists())) {
-        await $`git clone --quiet --depth 1 --filter=blob:none --sparse --no-checkout ${REPO} ${DIR}`
-        await $`git -C ${DIR} sparse-checkout set data/v2/csv`
-    }
-
-    const head = (await $`git -C ${DIR} rev-parse HEAD`.nothrow().text()).trim()
-    if (head === POKEAPI_COMMIT) return
-
-    await $`git -C ${DIR} fetch --quiet --depth 1 origin ${POKEAPI_COMMIT}`
-    await $`git -C ${DIR} checkout --quiet ${POKEAPI_COMMIT}`
-}
+export const checkoutPokeApi = () =>
+    checkoutPinned({ repo: REPO, dir: DIR, commit: POKEAPI_COMMIT, sparse: ['data/v2/csv'], ready: `${CSV_DIR}pokemon.csv` })
 
 export const readTable = async (name: string) => parseCsv(await Bun.file(`${CSV_DIR}${name}.csv`).text())
 

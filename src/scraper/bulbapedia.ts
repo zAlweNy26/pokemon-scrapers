@@ -5,6 +5,20 @@ const API = 'https://bulbapedia.bulbagarden.net/w/api.php'
 /** MediaWiki's limit for titles in one query from a normal user. */
 const BATCH = 50
 
+/** The query for pages' current wikitext, following redirects. */
+const revisions = (titles: string) => ({ action: 'query', prop: 'revisions', rvprop: 'content', rvslots: 'main', titles, redirects: '1' })
+
+/**
+ * One API call, cached for 30 days. `continued` goes last, after the shared params:
+ * the URL is the cache key, so its parameter order must not change.
+ */
+const api = async (params: Record<string, string>, continued: Record<string, string> = {}) => {
+    const query = new URLSearchParams({ ...params, format: 'json', formatversion: '2', maxlag: '5', ...continued })
+    const json = JSON.parse(await fetchPage(`${API}?${query}`, { maxAgeDays: 30 }))
+    if (json.error) throw new Error(`Bulbapedia: ${json.error.code} - ${json.error.info}`)
+    return json
+}
+
 export interface SpeciesPages {
     /** ndex → the species page's wikitext, in dex order. */
     pages: Map<number, string>
@@ -30,21 +44,7 @@ export const fetchSpeciesPages = async (species: { ndex: number; name: string }[
         let next: Record<string, string> = {}
 
         do {
-            const params = new URLSearchParams({
-                action: 'query',
-                prop: 'revisions',
-                rvprop: 'content',
-                rvslots: 'main',
-                titles: [...ndexByTitle.keys()].join('|'),
-                redirects: '1',
-                format: 'json',
-                formatversion: '2',
-                maxlag: '5',
-                ...next
-            })
-            const { body } = await fetchPage(`${API}?${params}`, { maxAgeDays: 30 })
-            const json = JSON.parse(body)
-            if (json.error) throw new Error(`Bulbapedia: ${json.error.code} - ${json.error.info}`)
+            const json = await api(revisions([...ndexByTitle.keys()].join('|')), next)
 
             // Map the titles the wiki answered with back to the ones requested.
             const requestedFor = new Map<string, string>()
@@ -80,19 +80,7 @@ export const fetchSpeciesPages = async (species: { ndex: number; name: string }[
 
 /** One page's wikitext through the API, cached for 30 days like the species pages. Throws when the page is gone. */
 export const fetchWikitext = async (title: string): Promise<string> => {
-    const params = new URLSearchParams({
-        action: 'query',
-        prop: 'revisions',
-        rvprop: 'content',
-        rvslots: 'main',
-        titles: title,
-        redirects: '1',
-        format: 'json',
-        formatversion: '2',
-        maxlag: '5'
-    })
-    const json = JSON.parse((await fetchPage(`${API}?${params}`, { maxAgeDays: 30 })).body)
-    if (json.error) throw new Error(`Bulbapedia: ${json.error.code} - ${json.error.info}`)
+    const json = await api(revisions(title))
     const page = json.query.pages[0]
     if (!page || page.missing || !page.revisions) throw new Error(`Bulbapedia has no page "${title}"`)
     return page.revisions[0].slots.main.content
@@ -107,16 +95,11 @@ export const colorTemplateOf = (name: string) => `${(name.split(': The ')[1] ?? 
 
 /** Each game's colour (`#F34134`), in the order of `names`, from one request expanding every template. Throws for a game without one. */
 export const fetchGameColors = async (names: string[]): Promise<string[]> => {
-    const params = new URLSearchParams({
+    const json = await api({
         action: 'expandtemplates',
         prop: 'wikitext',
-        text: names.map((name) => `{{${colorTemplateOf(name)}}}`).join('\n'),
-        format: 'json',
-        formatversion: '2',
-        maxlag: '5'
+        text: names.map((name) => `{{${colorTemplateOf(name)}}}`).join('\n')
     })
-    const json = JSON.parse((await fetchPage(`${API}?${params}`, { maxAgeDays: 30 })).body)
-    if (json.error) throw new Error(`Bulbapedia: ${json.error.code} - ${json.error.info}`)
     const colors: string[] = json.expandtemplates.wikitext.split('\n')
     return names.map((name, i) => {
         // A missing template expands to a red link, not a colour.

@@ -12,8 +12,11 @@ export const STAMP = "\nINSERT INTO meta (key, value) VALUES ('generated_at'"
  */
 export const versionOf = (sql: string) => {
     const end = sql.indexOf(STAMP)
-    return new Bun.CryptoHasher('sha256').update(end < 0 ? sql : sql.slice(0, end)).digest('hex').slice(0, 12)
+    return hashOf(end < 0 ? sql : sql.slice(0, end))
 }
+
+/** The first `length` hex digits of `text`'s SHA-256. */
+export const hashOf = (text: string, length = 12) => new Bun.CryptoHasher('sha256').update(text).digest('hex').slice(0, length)
 
 /** D1 rejects a statement over 100 KB; leave room for the INSERT prefix and multi-byte text. */
 const MAX_STATEMENT_BYTES = 90_000

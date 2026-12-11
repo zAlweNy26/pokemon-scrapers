@@ -1,4 +1,5 @@
 import type { FormInfo } from './build'
+import { LEGENDS_ARCEUS_GIFTS } from './games'
 
 export const ZA_ALPHA_PAGE = 'List of alpha Pokémon in Legends: Z-A by exclusive move'
 
@@ -58,6 +59,6 @@ export const legendsArceusAlphas = (forms: FormInfo[], inGame: Set<number>, lege
     new Set(
         forms
             .filter((form) => inGame.has(form.id) && !legendary.has(form.ndex))
-            .filter((form) => form.slug !== 'vulpix-alola' && form.slug !== 'ninetales-alola')
+            .filter((form) => !LEGENDS_ARCEUS_GIFTS.includes(form.slug))
             .map((form) => form.id)
     )

@@ -69,17 +69,16 @@ const NAMED: [CorpusGame, string, RegExp, string[]][] = [
  * Game Boy text substitutes a word for some characters ("#" prints "POKé", Japanese `<NO>` "の　").
  * Each game file holds those words on fixed lines (1-based), as Poké Corpus's own corpus.json lists them.
  */
+const GEN_1_LITERALS = { '#': 6, '<TM>': 2, '<TRAINER>': 3, '<PC>': 4, '<ROCKET>': 5, '<GA>': 9, '<PKMN>': 9 }
+const GEN_2_LITERALS = {
+    '#': 7, '<TM>': 3, '<TRAINER>': 4, '<PC>': 5, '<ROCKET>': 6, '<KOUGEKI>': 8, '<GA>': 12, '<PKMN>': 12,
+    '<WA>': 13, '<POKE>': 13, '<NO>': 14, '<WO>': 15, '<NI>': 16, '<TTE>': 17, '<WATASHI>': 19
+}
 const GB_LITERALS: Partial<Record<CorpusGame, Record<string, number>>> = {
-    RedBlue: { '#': 6, '<TM>': 2, '<TRAINER>': 3, '<PC>': 4, '<ROCKET>': 5, '<GA>': 9, '<PKMN>': 9 },
-    Yellow: { '#': 6, '<TM>': 2, '<TRAINER>': 3, '<PC>': 4, '<ROCKET>': 5, '<GA>': 9, '<PKMN>': 9 },
-    GoldSilver: {
-        '#': 7, '<TM>': 3, '<TRAINER>': 4, '<PC>': 5, '<ROCKET>': 6, '<KOUGEKI>': 8, '<GA>': 12, '<PKMN>': 12,
-        '<WA>': 13, '<POKE>': 13, '<NO>': 14, '<WO>': 15, '<NI>': 16, '<TTE>': 17, '<WATASHI>': 19
-    },
-    Crystal: {
-        '#': 7, '<TM>': 3, '<TRAINER>': 4, '<PC>': 5, '<ROCKET>': 6, '<KOUGEKI>': 8, '<GA>': 12, '<PKMN>': 12,
-        '<WA>': 13, '<POKE>': 13, '<NO>': 14, '<WO>': 15, '<NI>': 16, '<TTE>': 17, '<WATASHI>': 19
-    }
+    RedBlue: GEN_1_LITERALS,
+    Yellow: GEN_1_LITERALS,
+    GoldSilver: GEN_2_LITERALS,
+    Crystal: GEN_2_LITERALS
 }
 
 /**

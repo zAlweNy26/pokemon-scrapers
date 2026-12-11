@@ -25,6 +25,9 @@ export interface FormInfo {
     speciesName: string
     /** Types in slot order and base stats: equal to the default form's means a cosmetic form. */
     signature: string
+    /** Mega, Gigantamax, Zen Mode: HOME cannot store one. */
+    battleOnly: boolean
+    category: FormCategory
 }
 
 /**
@@ -34,9 +37,9 @@ export interface FormInfo {
  * fixed variant with its own types or stats (Lycanroc, Urshifu).
  */
 export const categoryOf = (
-    form: FormInfo,
+    form: Pick<FormInfo, 'isDefault' | 'pokemonName' | 'formName' | 'signature'>,
     { battleOnly, identifier, switchable }: { battleOnly: boolean; identifier: string; switchable: boolean },
-    base: FormInfo | undefined
+    base: Pick<FormInfo, 'signature'> | undefined
 ): FormCategory => {
     if (form.isDefault) return 'default'
     if (battleOnly) return 'battle-only'
@@ -123,7 +126,7 @@ const fail = (message: string): never => {
 /** Every language missing, in LANGUAGES order. */
 const noTexts = () => Object.fromEntries(LANGUAGES.map((language) => [language, null])) as Texts
 
-const languageColumns = (prefix: string) => LANGUAGES.map((language) => `${prefix}_${language}`)
+export const languageColumns = (prefix: string) => LANGUAGES.map((language) => `${prefix}_${language}`)
 
 /** The shiny render of the same picture (`home/25` → `home/shiny/25`), or null. */
 const shinyOf = (key: string | null, artwork: Set<string>) => {
@@ -301,8 +304,8 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
     const abilitiesByPokemon = Map.groupBy(pokemonAbilities!, (row) => row.pokemon_id!)
     const statsByPokemon = Map.groupBy(pokemonStats!, (row) => row.pokemon_id!)
 
-    const forms: FormInfo[] = []
-    const formFacts: Parameters<typeof categoryOf>[1][] = []
+    /** Each form as read, with the one fact its category still needs. */
+    const read: (Omit<FormInfo, 'category'> & { identifier: string })[] = []
     /** PokéAPI `pokemon.id` → its own default form's id: encounters are recorded per variety. */
     const varietyForm = new Map<string, number>()
     const switchable = new Set(speciesRows!.filter((row) => row.forms_switchable === '1').map((row) => Number(row.id)))
@@ -389,21 +392,26 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
 
         const english = formNamesById.get(row.id!)?.get('9')
         if (row.is_default === '1') varietyForm.set(row.pokemon_id!, id)
-        formFacts.push({ battleOnly: row.is_battle_only === '1', identifier: row.form_identifier ?? '', switchable: switchable.has(ndex) })
-        forms.push({
+        read.push({
             id, ndex, slug: row.identifier!, isDefault,
             pokemonName: text(english?.pokemon_name), formName: text(english?.form_name),
             speciesName: speciesNames.en!,
             signature: JSON.stringify([
                 [...typeRows].sort((a, b) => Number(a.slot) - Number(b.slot)).map((t) => t.type_id),
                 STAT_COLUMNS.map((_, index) => stats.get(String(index + 1)) ?? null)
-            ])
+            ]),
+            battleOnly: row.is_battle_only === '1',
+            identifier: row.form_identifier ?? ''
         })
     }
 
     // Rows and `forms` run in step; the default form's signature is only known once all are read.
-    const defaults = new Map(forms.filter((entry) => entry.isDefault).map((entry) => [entry.ndex, entry]))
-    form.rows.forEach((row, index) => row.push(categoryOf(forms[index]!, formFacts[index]!, defaults.get(forms[index]!.ndex))))
+    const defaults = new Map(read.filter((entry) => entry.isDefault).map((entry) => [entry.ndex, entry]))
+    const forms: FormInfo[] = read.map(({ identifier, ...entry }) => ({
+        ...entry,
+        category: categoryOf(entry, { battleOnly: entry.battleOnly, identifier, switchable: switchable.has(entry.ndex) }, defaults.get(entry.ndex))
+    }))
+    form.rows.forEach((row, index) => row.push(forms[index]!.category))
 
     // `venusaur-gmax` is Venusaur's; a Gigantamax form named after the species
     // (`alcremie-gmax`) serves every form of it that is not battle-only.
@@ -412,15 +420,12 @@ export const buildFromPokeApi = async (artwork: Set<string>, debutYears: Map<str
         const base = forms.find((entry) => entry.slug === gmax.slug.slice(0, -'-gmax'.length))
         if (base) canGigantamax.add(base.id)
         else
-            forms.forEach((entry, index) => {
-                if (entry.ndex === gmax.ndex && !formFacts[index]!.battleOnly) canGigantamax.add(entry.id)
-            })
+            for (const entry of forms) if (entry.ndex === gmax.ndex && !entry.battleOnly) canGigantamax.add(entry.id)
     }
     // Female looks for forms whose females differ without being a form of their own: HOME's
     // female render of the same picture. A species PokéAPI splits by gender (Meowstic) gets
     // none: its female is already a form, and would be counted twice.
-    const categoryColumn = form.columns.indexOf('category')
-    const splitByGender = new Set(forms.filter((_, index) => form.rows[index]![categoryColumn] === 'gender').map((entry) => entry.ndex))
+    const splitByGender = new Set(forms.filter((entry) => entry.category === 'gender').map((entry) => entry.ndex))
     const spriteColumn = form.columns.indexOf('sprite_key')
     form.columns.push('female_sprite_key', 'female_shiny_sprite_key')
     form.rows.forEach((row, index) => {

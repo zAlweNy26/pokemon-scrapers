@@ -1,4 +1,4 @@
-import { $ } from 'bun'
+import { checkoutPinned } from './git'
 import { LANGUAGES, type Language } from './pokeapi'
 
 /**
@@ -25,7 +25,7 @@ const CORPUS_LANGUAGES: Record<Language, string[]> = {
 }
 
 /** The message files the build reads, as `[game folder, file]`. */
-export const CORPUS_FILES = [
+const CORPUS_FILES = [
     ['HOME', 'megaturtle_nx'],
     ['Champions', 'ms'],
     ['RedBlue', 'msg'],
@@ -55,17 +55,10 @@ export const CORPUS_FILES = [
 export type CorpusGame = (typeof CORPUS_FILES)[number][0]
 
 /** A shallow, sparse, blob-less clone holding only CORPUS_FILES' labels and languages, at CORPUS_COMMIT. */
-export const checkoutCorpus = async (): Promise<void> => {
+export const checkoutCorpus = () => {
     const prefixes = ['qid', ...new Set(Object.values(CORPUS_LANGUAGES).flat())]
     const patterns = CORPUS_FILES.flatMap(([game, file]) => prefixes.map((prefix) => `/corpus/${game}/${prefix}_${file}.txt`))
-
-    if (!(await Bun.file(`${DIR}.git/HEAD`).exists()))
-        await $`git clone --quiet --depth 1 --filter=blob:none --sparse --no-checkout ${REPO} ${DIR}`
-    await $`git -C ${DIR} sparse-checkout set --no-cone ${patterns}`
-
-    const head = (await $`git -C ${DIR} rev-parse HEAD`.nothrow().text()).trim()
-    if (head !== CORPUS_COMMIT) await $`git -C ${DIR} fetch --quiet --depth 1 origin ${CORPUS_COMMIT}`
-    await $`git -C ${DIR} checkout --quiet ${CORPUS_COMMIT}`
+    return checkoutPinned({ repo: REPO, dir: DIR, commit: CORPUS_COMMIT, sparse: ['--no-cone', ...patterns], ready: `${DIR}corpus/HOME/qid_megaturtle_nx.txt` })
 }
 
 const lines = async (path: string) => {

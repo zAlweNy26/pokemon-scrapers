@@ -23,7 +23,7 @@ export const templateParams = (wikitext: string, name: string): Record<string, s
     return start < 0 ? null : templateAt(wikitext, start).named
 }
 
-/** The template opening at `start` (`{{`): its name, positional and named parameters. */
+/** The template opening at `start` (`{{`): its name and named parameters. */
 export const templateAt = (wikitext: string, start: number) => {
     const parts: string[] = []
     let depth = 0
@@ -51,15 +51,13 @@ export const templateAt = (wikitext: string, start: number) => {
     }
 
     const named: Record<string, string> = {}
-    const positional: string[] = []
     for (const param of parts.slice(1)) {
         // A name is a plain word; `=` inside links or templates does not make one.
         const match = /^\s*([^=[{|]+?)\s*=([\s\S]*)$/.exec(param)
         if (match) named[match[1]!] = match[2]!.trim()
-        else positional.push(param.trim())
     }
 
-    return { name: (parts[0] ?? '').trim(), positional, named }
+    return { name: (parts[0] ?? '').trim(), named }
 }
 
 /** Cleanup and layout templates: they render no text. */
