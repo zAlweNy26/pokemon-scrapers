@@ -11,6 +11,13 @@ import type { Sprites } from './sprites'
  */
 
 /** RFC 9457 problem details, as rendered by the errors plugin. */
+/**
+ * A PokéAPI identifier (`water`, `scarlet-violet`), in any case. They are stored
+ * lowercase, so lowering the input once here makes every lookup a plain `=` that
+ * can use the index, instead of a case-insensitive comparison at each query.
+ */
+export const identifier = (max: number) => z.string().max(max).toLowerCase()
+
 const problemSchema = z.object({
     type: z.string().meta({ examples: ['/errors/not-found'] }),
     title: z.string().meta({ examples: ['Not Found'] }),

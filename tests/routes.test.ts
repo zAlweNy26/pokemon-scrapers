@@ -467,6 +467,25 @@ describe('GET /v1/pokedexes/:slug', () => {
     })
 })
 
+describe('identifiers', () => {
+    test('match in any case, in paths and in filters', async () => {
+        for (const [path, slug] of [
+            ['/v1/types/WATER', 'water'],
+            ['/v1/abilities/Levitate', 'levitate'],
+            ['/v1/games/Scarlet', 'scarlet'],
+            ['/v1/forms/Greninja-Ash', 'greninja-ash']
+        ]) {
+            const { response, body } = await json(path!)
+            expect(response.status, path).toBe(200)
+            expect(body.slug, path).toBe(slug)
+        }
+
+        const slugs = async (path: string) => (await json(path)).body.data.map((item: any) => item.slug)
+        expect(await slugs('/v1/pokemon?type=Water&region=KALOS')).toEqual(['greninja'])
+        expect(await slugs('/v1/forms?homeGame=Legends-Arceus')).toEqual(['rotom', 'rotom-wash'])
+    })
+})
+
 describe('GET /v1/forms', () => {
     test('applies the /v1/pokemon page defaults and cap', async () => {
         const { body } = await json('/v1/forms')

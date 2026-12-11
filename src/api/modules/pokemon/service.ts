@@ -1,4 +1,4 @@
-import { and, count, eq, exists, inArray, notExists, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
+import { and, count, eq, exists, inArray, notExists, or, sql, type SQL, type SQLWrapper } from 'drizzle-orm'
 import type { SelectResultFields } from 'drizzle-orm/query-builders/select.types'
 import { alias, type SQLiteSelect } from 'drizzle-orm/sqlite-core'
 import type { Db } from '@/db/client'
@@ -95,12 +95,6 @@ const orderOf = (sort: NonNullable<ListFilters['sort']> = 'ndex') => {
     return [sql`${column} ${descending ? sql`DESC` : sql`ASC`} NULLS LAST`, pokemon.ndex]
 }
 
-/**
- * Case-insensitive, as callers expect from a name filter. This scans rather than
- * using an index (the indexes are BINARY), which costs nothing at ~1,000 species.
- */
-export const matches = (column: SQLWrapper, value: string) => sql`${column} = ${value} COLLATE NOCASE`
-
 /** Species with a row in a per-species table matching `condition`. */
 const speciesHas = (table: SQLWrapper, ndex: SQLWrapper, condition: SQL) =>
     exists(sql`(SELECT 1 FROM ${table} WHERE ${ndex} = ${pokemon.ndex} AND ${condition})`)
@@ -121,9 +115,9 @@ const filterConditions = (filters: ListFilters) => {
 
     if (filters.gen !== undefined) conditions.push(eq(pokemon.gen, filters.gen))
 
-    if (filters.region !== undefined) conditions.push(matches(generation.region, filters.region))
+    if (filters.region !== undefined) conditions.push(eq(generation.region, filters.region))
 
-    if (filters.type !== undefined) conditions.push(formHas(formType, formType.formId, matches(formType.type, filters.type)))
+    if (filters.type !== undefined) conditions.push(formHas(formType, formType.formId, eq(formType.type, filters.type)))
 
     // Asymmetric on purpose: `false` must mean *no* form can enter HOME. Testing
     // `depositable = 0` would match any species that merely has a blocked form -
@@ -133,29 +127,29 @@ const filterConditions = (filters: ListFilters) => {
 
     // A version group (`scarlet-violet`), as HOME publishes it.
     if (filters.homeGame !== undefined)
-        conditions.push(anyForm(formHomeGame, formHomeGame.formId, matches(formHomeGame.game, filters.homeGame)))
+        conditions.push(anyForm(formHomeGame, formHomeGame.formId, eq(formHomeGame.game, filters.homeGame)))
 
     if (filters.ability !== undefined)
-        conditions.push(anyForm(formAbility, formAbility.formId, matches(formAbility.ability, filters.ability)))
+        conditions.push(anyForm(formAbility, formAbility.formId, eq(formAbility.ability, filters.ability)))
 
     if (filters.eggGroup !== undefined)
-        conditions.push(speciesHas(pokemonEggGroup, pokemonEggGroup.ndex, matches(pokemonEggGroup.eggGroup, filters.eggGroup)))
+        conditions.push(speciesHas(pokemonEggGroup, pokemonEggGroup.ndex, eq(pokemonEggGroup.eggGroup, filters.eggGroup)))
 
     // A version (`scarlet`), not a version group: availability is recorded per game.
     if (filters.obtainableIn !== undefined)
         conditions.push(
-            speciesHas(availability, availability.ndex, sql`${matches(availability.game, filters.obtainableIn)} AND ${availability.obtainable} = 1`)
+            speciesHas(availability, availability.ndex, sql`${eq(availability.game, filters.obtainableIn)} AND ${availability.obtainable} = 1`)
         )
 
     if (filters.exclusiveTo !== undefined)
         conditions.push(
-            speciesHas(availability, availability.ndex, sql`${matches(availability.game, filters.exclusiveTo)} AND ${availability.exclusive} = 1`)
+            speciesHas(availability, availability.ndex, sql`${eq(availability.game, filters.exclusiveTo)} AND ${availability.exclusive} = 1`)
         )
 
-    if (filters.habitat !== undefined) conditions.push(matches(pokemon.habitat, filters.habitat))
+    if (filters.habitat !== undefined) conditions.push(eq(pokemon.habitat, filters.habitat))
 
     if (filters.pokedex !== undefined)
-        conditions.push(speciesHas(pokemonDexNumber, pokemonDexNumber.ndex, matches(pokemonDexNumber.pokedex, filters.pokedex)))
+        conditions.push(speciesHas(pokemonDexNumber, pokemonDexNumber.ndex, eq(pokemonDexNumber.pokedex, filters.pokedex)))
 
     return conditions.length ? and(...conditions) : undefined
 }
@@ -198,7 +192,7 @@ export const listRefs = async (db: Db, filters: ListFilters) => {
 
 /** The species in one regional Pokédex, in its order, as references with their regional numbers. */
 export const pokedex = async (db: Db, slug: string, page: { limit: number; offset: number }) => {
-    const where = matches(pokemonDexNumber.pokedex, slug)
+    const where = eq(pokemonDexNumber.pokedex, slug)
 
     const [counted, rows] = await db.batch([
         db.select({ total: count() }).from(pokemonDexNumber).where(where),
@@ -250,9 +244,10 @@ const isDexNumber = (idOrName: string) => /^\d+$/.test(idOrName)
 
 /** Accepts a National Dex number, a slug, or an English name - case-insensitively. */
 export const findSpecies = async (db: Db, idOrName: string): Promise<Pokemon | undefined> => {
+    // Slugs are stored lowercase; English names keep their capitals, so they match case-insensitively.
     const where = isDexNumber(idOrName)
         ? eq(pokemon.ndex, Number(idOrName))
-        : sql`(${matches(pokemon.slug, idOrName)} OR ${matches(pokemon.nameEn, idOrName)})`
+        : or(eq(pokemon.slug, idOrName.toLowerCase()), sql`${pokemon.nameEn} = ${idOrName} COLLATE NOCASE`)
 
     const [row] = await db.select().from(pokemon).where(where).limit(1)
 

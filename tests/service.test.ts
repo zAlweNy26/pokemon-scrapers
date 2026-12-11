@@ -7,6 +7,8 @@ import * as search from '@/api/modules/search/service'
 import * as reference from '@/api/modules/reference/service'
 import * as forms from '@/api/modules/forms/service'
 import * as evolution from '@/api/modules/evolution/service'
+import { listQuery } from '@/api/modules/pokemon/model'
+import { formsQuery } from '@/api/modules/forms/model'
 
 const IMAGES = 'https://images.test'
 
@@ -20,8 +22,11 @@ beforeAll(async () => {
 
 afterAll(() => fixture.close())
 
-const list = (filters: Partial<pokemon.ListFilters> = {}) =>
-    pokemon.list(db, { limit: 50, offset: 0, ...filters }, IMAGES)
+/** Filters as a query string carries them, through the route's own schema: it lowercases identifiers and parses booleans. */
+const asQuery = (filters: object) =>
+    Object.fromEntries(Object.entries({ limit: 50, ...filters }).map(([key, value]) => [key, String(value)]))
+
+const list = (filters: Partial<pokemon.ListFilters> = {}) => pokemon.list(db, listQuery.parse(asQuery(filters)), IMAGES)
 
 describe('pokemon.list', () => {
     test('returns species ordered by dex number with their default form types', async () => {
@@ -482,7 +487,7 @@ describe('reference', () => {
     })
 
     test('describes each Pokédex with its region and its games in release order, DLCs included', async () => {
-        const [kitakami] = await reference.pokedexes(db, 'KITAKAMI')
+        const [kitakami] = await reference.pokedexes(db, 'kitakami')
 
         expect(kitakami).toEqual({
             slug: 'kitakami',
@@ -514,11 +519,11 @@ describe('reference', () => {
             expect((await list({ type: slug })).total, slug).toBe(count)
     })
 
-    test('finds a type or ability by slug, ignoring case', async () => {
-        expect(await reference.findType(db, 'WATER')).toEqual({
+    test('finds a type or ability by slug', async () => {
+        expect(await reference.findType(db, 'water')).toEqual({
             id: 10, slug: 'water', name: expect.objectContaining({ en: 'Water', de: 'Wasser' })
         })
-        expect((await reference.findAbility(db, 'Levitate'))?.slug).toBe('levitate')
+        expect((await reference.findAbility(db, 'levitate'))?.slug).toBe('levitate')
         expect(await reference.findType(db, 'sound')).toBeUndefined()
         expect(await reference.findAbility(db, 'wonder-guard')).toBeUndefined()
     })
@@ -527,8 +532,8 @@ describe('reference', () => {
 describe('pokemon.pokedex', () => {
     const dex = (slug: string, limit = 50, offset = 0) => pokemon.pokedex(db, slug, { limit, offset })
 
-    test('lists species in regional order with their regional number, ignoring case', async () => {
-        const { total, items } = await dex('Kalos-Central')
+    test('lists species in regional order with their regional number', async () => {
+        const { total, items } = await dex('kalos-central')
 
         // Greninja is #9 in Central Kalos, Pikachu #36: not National Dex order.
         expect(total).toBe(2)
@@ -549,8 +554,7 @@ describe('pokemon.pokedex', () => {
 })
 
 describe('forms.list', () => {
-    const formList = (filters: Partial<forms.FormFilters> = {}) =>
-        forms.list(db, { limit: 50, offset: 0, ...filters }, IMAGES)
+    const formList = (filters: Partial<forms.FormFilters> = {}) => forms.list(db, formsQuery.parse(asQuery(filters)), IMAGES)
     const slugs = async (filters: Partial<forms.FormFilters>) => (await formList(filters)).items.map((item) => item.slug)
 
     test('lists every form by dex number, default form first', async () => {
@@ -613,7 +617,7 @@ describe('forms.list', () => {
 describe('forms.detail', () => {
     test("is the species document's form, plus its species", async () => {
         const species = (await pokemon.detail(db, 'greninja', IMAGES))!
-        const { species: owner, encounters, ...rest } = (await forms.detail(db, 'Greninja-Ash', IMAGES))!
+        const { species: owner, encounters, ...rest } = (await forms.detail(db, 'greninja-ash', IMAGES))!
 
         expect(rest).toEqual(species.forms.find((entry) => entry.slug === 'greninja-ash')!)
         expect(encounters).toEqual([])

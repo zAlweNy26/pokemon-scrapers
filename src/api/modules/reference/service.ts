@@ -5,7 +5,7 @@ import {
     pokemonEggGroup, type
 } from '@/db/schema'
 import { nameColumns, namesOf, textsOf, type NameColumns } from '@/api/names'
-import { groupBy, matches } from '@/api/modules/pokemon/service'
+import { groupBy } from '@/api/modules/pokemon/service'
 
 const named = (rows: ({ slug: string } & NameColumns)[]) => rows.map((row) => ({ slug: row.slug, name: namesOf(row) }))
 
@@ -25,9 +25,8 @@ const TYPE_IDS: Record<string, number> = {
     stellar: 99
 }
 
-// Slugs are stored lowercase, so lowering the input matches any case and keeps the primary key usable.
 export const findType = async (db: Db, slug: string) => {
-    const found = named(await db.select().from(type).where(eq(type.slug, slug.toLowerCase())))[0]
+    const found = named(await db.select().from(type).where(eq(type.slug, slug)))[0]
     return found && { id: TYPE_IDS[found.slug] ?? null, ...found }
 }
 
@@ -38,12 +37,12 @@ const described = (row: typeof ability.$inferSelect) => ({
 })
 
 export const findAbility = async (db: Db, slug: string) => {
-    const [row] = await db.select().from(ability).where(eq(ability.slug, slug.toLowerCase()))
+    const [row] = await db.select().from(ability).where(eq(ability.slug, slug))
     return row && described(row)
 }
 
 export const findMove = async (db: Db, slug: string) => {
-    const [row] = await db.select().from(move).where(eq(move.slug, slug.toLowerCase()))
+    const [row] = await db.select().from(move).where(eq(move.slug, slug))
     return row && described(row)
 }
 
@@ -90,7 +89,7 @@ export const games = async (db: Db) => {
 }
 
 // shortcut: reads all ~50 games to reuse games()' DLC lookup; query one row if the table grows large.
-export const findGame = async (db: Db, slug: string) => (await games(db)).find((g) => g.slug === slug.toLowerCase())
+export const findGame = async (db: Db, slug: string) => (await games(db)).find((g) => g.slug === slug)
 
 export const types = async (db: Db) => {
     // Every type, unused ones (Stellar) at 0. Counted over default forms only, so a
@@ -135,14 +134,14 @@ export const pokedexes = async (db: Db, slug?: string) => {
             })
             .from(pokedex)
             .leftJoin(pokemonDexNumber, eq(pokemonDexNumber.pokedex, pokedex.slug))
-            .where(slug === undefined ? undefined : matches(pokedex.slug, slug))
+            .where(slug === undefined ? undefined : eq(pokedex.slug, slug))
             .groupBy(pokedex.slug)
             .orderBy(pokedex.slug),
         db
             .select({ pokedex: pokedexGame.pokedex, slug: game.slug })
             .from(pokedexGame)
             .innerJoin(game, eq(game.versionGroup, pokedexGame.versionGroup))
-            .where(slug === undefined ? undefined : matches(pokedexGame.pokedex, slug))
+            .where(slug === undefined ? undefined : eq(pokedexGame.pokedex, slug))
             .orderBy(game.sort)
     ])
     const gamesOf = groupBy(games, (row) => row.pokedex, (row) => row.slug)

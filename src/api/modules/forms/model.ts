@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { booleanString, namesSchema, paginationMeta } from '@/api/models'
+import { booleanString, identifier, namesSchema, paginationMeta } from '@/api/models'
 import { encounterSchema, formSchema, listQuery } from '@/api/modules/pokemon/model'
 import { FORM_CATEGORIES } from '@/db/schema'
 
@@ -10,9 +10,7 @@ const listItemSchema = formSchema
 /** Input schemas stay values, not named models: see `listQuery`. */
 export const formsQuery = listQuery.pick({ gen: true, type: true, limit: true, offset: true }).extend({
     depositable: booleanString.optional().describe("Filter on this form's own Pokémon HOME compatibility"),
-    homeGame: z
-        .string()
-        .max(40)
+    homeGame: identifier(40)
         .optional()
         .describe('Forms that can move into this game from HOME, as a PokéAPI version-group identifier')
         .meta({ examples: ['scarlet-violet'] }),
@@ -21,7 +19,7 @@ export const formsQuery = listQuery.pick({ gen: true, type: true, limit: true, o
 })
 
 export const formParams = z.object({
-    slug: z.string().min(1).max(64).describe('Form slug').meta({ examples: ['raichu-alola'] })
+    slug: identifier(64).min(1).describe('Form slug').meta({ examples: ['raichu-alola'] })
 })
 
 export const formsModels = {

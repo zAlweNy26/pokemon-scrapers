@@ -1,7 +1,7 @@
 import { z } from 'zod'
 import { FORM_CATEGORIES, SHINY_STATUSES } from '@/db/schema'
 import {
-    MAX_PAGE_SIZE, booleanString, categorySchema, namesSchema, paginationMeta, spritesSchema
+    MAX_PAGE_SIZE, booleanString, categorySchema, identifier, namesSchema, paginationMeta, spritesSchema
 } from '@/api/models'
 
 export const formSchema = z.object({
@@ -161,53 +161,37 @@ export type SortKey = (typeof sortKeys)[number]
  */
 export const listQuery = z.object({
         gen: z.coerce.number().int().min(1).optional().describe('Generation the species was introduced in').meta({ examples: [1] }),
-        type: z
-            .string()
-            .max(20)
+        type: identifier(20)
             .optional()
             .describe('Type identifier, in any case (/v1/types lists them)')
             .meta({ examples: ['Water'] }),
-        region: z
-            .string()
-            .max(30)
+        region: identifier(30)
             .optional()
             .describe("Region the species was introduced in, as a generation's `region`, in any case")
             .meta({ examples: ['Kanto'] }),
         depositable: booleanString.optional().describe('Filter on Pokémon HOME compatibility'),
-        homeGame: z
-            .string()
-            .max(40)
+        homeGame: identifier(40)
             .optional()
             .describe('Species with a form that can move into this game from HOME, as a PokéAPI version-group identifier')
             .meta({ examples: ['scarlet-violet'] }),
-        ability: z
-            .string()
-            .max(40)
+        ability: identifier(40)
             .optional()
             .describe('Species with a form that has this ability, hidden or not, as an ability identifier')
             .meta({ examples: ['levitate'] }),
-        eggGroup: z
-            .string()
-            .max(40)
+        eggGroup: identifier(40)
             .optional()
             .describe('PokéAPI egg-group identifier')
             .meta({ examples: ['dragon'] }),
-        obtainableIn: z
-            .string()
-            .max(40)
+        obtainableIn: identifier(40)
             .optional()
             .describe('Species the game can get on its own, any DLC included, as a PokéAPI version identifier (not a version group)')
             .meta({ examples: ['scarlet'] }),
-        exclusiveTo: z
-            .string()
-            .max(40)
+        exclusiveTo: identifier(40)
             .optional()
             .describe('Species only this version of its pair can get on its own, as a PokéAPI version identifier')
             .meta({ examples: ['scarlet'] }),
-        habitat: z.string().max(40).optional().describe('PokéAPI habitat identifier').meta({ examples: ['forest'] }),
-        pokedex: z
-            .string()
-            .max(40)
+        habitat: identifier(40).optional().describe('PokéAPI habitat identifier').meta({ examples: ['forest'] }),
+        pokedex: identifier(40)
             .optional()
             .describe('Species in this regional Pokédex, as a PokéAPI pokedex identifier (/v1/pokedexes lists them)')
             .meta({ examples: ['paldea'] }),

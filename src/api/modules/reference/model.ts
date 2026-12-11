@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { categorySchema, namesSchema, paginationMeta } from '@/api/models'
+import { categorySchema, identifier, namesSchema, paginationMeta } from '@/api/models'
 import { listQuery, pokemonRefSchema } from '@/api/modules/pokemon/model'
 
 /** An identifier other endpoints return, with its display name per language. */
@@ -15,23 +15,23 @@ const counted = (count: string) => z.array(z.object({ slug: z.string(), count: z
 
 /** Input schemas stay values, not named models: see `listQuery`. */
 export const pokedexParams = z.object({
-    slug: z.string().min(1).max(40).describe('PokéAPI pokedex identifier').meta({ examples: ['paldea'] })
+    slug: identifier(40).min(1).describe('PokéAPI pokedex identifier').meta({ examples: ['paldea'] })
 })
 
 export const typeParams = z.object({
-    slug: z.string().min(1).max(20).describe('Type identifier').meta({ examples: ['water'] })
+    slug: identifier(20).min(1).describe('Type identifier').meta({ examples: ['water'] })
 })
 
 export const abilityParams = z.object({
-    slug: z.string().min(1).max(40).describe('Ability identifier').meta({ examples: ['levitate'] })
+    slug: identifier(40).min(1).describe('Ability identifier').meta({ examples: ['levitate'] })
 })
 
 export const moveParams = z.object({
-    slug: z.string().min(1).max(40).describe('Move identifier').meta({ examples: ['thunderbolt'] })
+    slug: identifier(40).min(1).describe('Move identifier').meta({ examples: ['thunderbolt'] })
 })
 
 export const gameParams = z.object({
-    slug: z.string().min(1).max(40).describe('PokéAPI version identifier').meta({ examples: ['scarlet'] })
+    slug: identifier(40).min(1).describe('PokéAPI version identifier').meta({ examples: ['scarlet'] })
 })
 
 export const pageQuery = listQuery.pick({ limit: true, offset: true })

@@ -4,7 +4,7 @@ import type { SQLiteSelect } from 'drizzle-orm/sqlite-core'
 import { form, formHomeGame, formType, pokemon, type FormCategory } from '@/db/schema'
 import { nameColumns, nameProjection, namesOf } from '@/api/names'
 import { spritesFor } from '@/api/sprites'
-import { encountersOf, formDocuments, formFacts, formHas, groupBy, matches, typesOf, variantsOf } from '@/api/modules/pokemon/service'
+import { encountersOf, formDocuments, formFacts, formHas, groupBy, typesOf, variantsOf } from '@/api/modules/pokemon/service'
 
 export interface FormFilters {
     gen?: number
@@ -22,13 +22,13 @@ const filterConditions = (filters: FormFilters) => {
 
     if (filters.gen !== undefined) conditions.push(eq(pokemon.gen, filters.gen))
 
-    if (filters.type !== undefined) conditions.push(formHas(formType, formType.formId, matches(formType.type, filters.type)))
+    if (filters.type !== undefined) conditions.push(formHas(formType, formType.formId, eq(formType.type, filters.type)))
 
     // The form's own flag: no any-form rule here, unlike the species filter.
     if (filters.depositable !== undefined) conditions.push(eq(form.depositable, filters.depositable))
 
     if (filters.homeGame !== undefined)
-        conditions.push(formHas(formHomeGame, formHomeGame.formId, matches(formHomeGame.game, filters.homeGame)))
+        conditions.push(formHas(formHomeGame, formHomeGame.formId, eq(formHomeGame.game, filters.homeGame)))
 
     if (filters.isDefault !== undefined) conditions.push(eq(form.isDefault, filters.isDefault))
 
@@ -100,10 +100,9 @@ const homeGamesOf = (db: Db, formIds: SQLWrapper) =>
         .where(inArray(formHomeGame.formId, formIds))
         .orderBy(formHomeGame.formId, formHomeGame.game)
 
-/** One form as `forms[]` in /v1/pokemon/:idOrName has it, plus its species. Slugs match case-insensitively. */
+/** One form as `forms[]` in /v1/pokemon/:idOrName has it, plus its species. `slug` comes lowercased from `formParams`. */
 export const detail = async (db: Db, slug: string, imageBaseUrl: string) => {
-    // Slugs are stored lowercase; COLLATE NOCASE would skip the unique index and scan every form, five times.
-    const where = eq(form.slug, slug.toLowerCase())
+    const where = eq(form.slug, slug)
 
     const [forms, species, typeRows, abilityRows, homeRows, shinyRows, encounters] = await db.batch([
         db.select().from(form).where(where),
